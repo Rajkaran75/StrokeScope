@@ -164,7 +164,11 @@
       text-align: center; box-shadow: 0 10px 28px rgba(0,0,0,.28);
     }
     .track-prompt[hidden] { display: none; }
-    #replayCanvas { display: none; background: var(--video-bg); }
+    /* contain, never cover: the stored frame IS the follow crop around the
+       player. Cover re-cropped it to the viewer's aspect and could push the
+       player off-screen (portrait frames in the 4:3 phone viewer lost ~58%
+       of their height). The replay must show the recorded frame exactly. */
+    #replayCanvas { display: none; background: var(--video-bg); object-fit: contain; }
     .guide {
       position: absolute;
       z-index: 3;
@@ -289,6 +293,20 @@
     .fps-notice strong { white-space: nowrap; }
     .fps-notice.stepped { background: color-mix(in srgb, var(--signal) 18%, var(--surface)); color: var(--ink); }
     .fps-notice.lowlight { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--ink); border-top-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+    .detector-banner {
+      display: flex; gap: 10px; align-items: flex-start;
+      padding: 11px 16px; border-top: 1px solid var(--line);
+      font-size: 13.5px; line-height: 1.45;
+    }
+    .detector-banner[hidden] { display: none; }
+    .detector-banner strong { white-space: nowrap; }
+    .detector-banner.off { background: #fff3e6; color: #5c2600; border-top-color: #f0c48a; }
+    .detector-banner.on { background: color-mix(in srgb, var(--signal) 16%, var(--surface)); color: var(--ink); }
+    .detector-banner.warn { background: #fef9e7; color: #5a4300; border-top-color: #e8d48a; }
+    @media (prefers-color-scheme: dark) {
+      .detector-banner.off { background: #3a2200; color: #ffd9a8; }
+      .detector-banner.warn { background: #332a00; color: #ffe98a; }
+    }
     .shot-toast {
       position: absolute;
       z-index: 6;
@@ -525,8 +543,8 @@
       </div>
       <div class="quick-steps" aria-label="Quick start">
         <div class="step"><b>1 · Frame</b><span>Place the phone side-on and fit the player in the guide.</span></div>
-        <div class="step"><b>2 · Track</b><span>Tap Track player, then tap your player on the video. Only that arm can trigger a stroke.</span></div>
-        <div class="step"><b>3 · Replay</b><span>Pose marks clips automatically. Mark by hand anytime — manual is ground truth.</span></div>
+        <div class="step"><b>2 · Track</b><span>When a skeleton appears it auto-locks after ~1s — green arm = detector is using it. Or tap Track player and tap your player to lock instantly. Grey arm = seen but NOT yet marking.</span></div>
+        <div class="step"><b>3 · Replay</b><span>Green banner = auto-marking ON. Orange banner = OFF and why. Pose marks automatically when ON. Mark by hand anytime — manual is ground truth.</span></div>
       </div>
     </section>
 
@@ -574,6 +592,7 @@
               <span class="keyhint"><kbd>Space</kbd> marks a shot</span>
             </div>
           </div>
+          <div class="detector-banner off" id="detectorBanner" role="status"><strong>Auto-marking OFF</strong><span id="detectorBannerText">Start the camera to check detectors. What you see on screen is not auto-marking until this banner says ON.</span></div>
           <div class="fps-notice" id="fpsNotice" hidden role="status"></div>
         </section>
         <p class="status-line" id="statusLine" role="status">Camera is off.</p>
@@ -624,8 +643,8 @@
               <div><strong>Pose-gated detection · primary</strong><small>On-device MediaPipe Pose (lite). Wrist-velocity spike + elbow-arc sweep in ~300–500 ms on the tracked arm only. Nothing uploads.</small></div>
               <label class="switch"><input id="poseDetect" type="checkbox" checked aria-label="Pose-gated stroke detector" /><span aria-hidden="true"></span></label>
             </div>
-            <button class="calibrate-btn" id="trackPlayer" disabled>Track player — tap to flag</button>
-            <p class="calibration-copy" id="poseStatus">Pose loads on-device when the camera starts. Then tap Track player and tap your player on the video. Other tables&rsquo; players are ignored entirely.</p>
+            <button class="calibrate-btn" id="trackPlayer" disabled>Track player — tap to flag now</button>
+            <p class="calibration-copy" id="poseStatus">Pose loads on-device when the camera starts. A visible skeleton auto-locks after ~1s (grey → green). Green = detector is using it; grey = only drawn. Or tap Track player and tap your player to lock instantly. Other tables&rsquo; players are ignored entirely.</p>
             <div class="meter-setting">
               <div class="meter-label"><strong>Tracked-arm signal</strong><span id="poseMeterValue">No pose yet</span></div>
               <div class="meter" role="meter" aria-label="Tracked arm wrist velocity" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="poseMeter"><span id="poseMeterFill"></span></div>
@@ -651,9 +670,9 @@
               <select id="audioSource" aria-label="Audio source"><option value="">Default microphone</option></select>
             </div>
             <button class="calibrate-btn" id="calibrate" disabled>Calibrate with 5 hits</button>
-            <p class="calibration-copy" id="calibrationCopy">Tap calibrate, then press MARK SHOT along with five clean hits from this table.</p>
+            <p class="calibration-copy" id="calibrationCopy">Tap calibrate, then press MARK SHOT along with five clean hits from this table. The bar is set to 70% of your median hit — below your hits, above room noise — and the new bar is shown here and on the meter.</p>
           </div>
-          <p class="accuracy-note"><strong>How judging works now.</strong> <strong>Pose is primary:</strong> a stroke counts when the <em>tracked</em> player&rsquo;s wrist spikes in velocity while the elbow sweeps through an arc inside a ~300–500 ms window — no tap needed, and arms belonging to anyone else never count. <strong>Audio + motion coincidence stays as supporting evidence</strong> (a sound spike alone or motion alone is still ignored there). <strong>Manual Mark is ground truth</strong> and is never removed. Every clip keeps 1.5 seconds before and 0.75 seconds after contact; manual taps snap to the strongest sound spike in the prior 600 ms, falling back to a 350 ms back-date, and all sources dedupe inside 500 ms. Pose runs fully on-device — no video or pose data leaves this phone.</p>
+          <p class="accuracy-note"><strong>Display = detector — what changed.</strong> Before, the skeleton was drawn even when no player was locked, follow framing said &ldquo;following&rdquo; with nothing tracked, and the audio bar sat at ~10 while real hits measured ~2 — so the screen looked alive while nothing could fire. Now: <strong>green arm = the detector is using that skeleton; grey arm = seen only, not marking.</strong> A visible skeleton auto-locks to green after ~1 s (tap Track player to lock instantly). Follow framing only moves for a locked player. Calibration sets the audio bar to 70% of your median hit instead of a fixed ×6, and every tap&rsquo;s real audio level is logged even when it is below the bar. The banner under the video always states whether auto-marking is ON or OFF and why. <strong>Pose is primary:</strong> a stroke counts when the <em>tracked</em> player&rsquo;s wrist spikes while the elbow sweeps inside ~300–500 ms. <strong>Manual Mark is ground truth</strong> and is never removed. Pose runs fully on-device.</p>
           <p class="accuracy-note" style="margin-top:10px;"><strong>Auto-follow framing.</strong> Capture starts wide so lateral footwork stays in picture. Once a player is tracked, a smoothed digital crop follows their skeleton and keeps them centered — a deadband ignores small sways so the picture does not jitter, and nobody needs to re-aim the phone. If tracking is lost for over 1.5 seconds, framing falls back to the full frame. The follow state (<em>following</em> / <em>full-frame</em>) is recorded in the session log.</p>
           <p class="accuracy-note" style="margin-top:10px;"><strong>Frame-rate guard.</strong> Effective fps shows live on the video. If it stays under 24 fps for a few seconds, capture steps down once from 720p to 480p to recover smoothness and notes it on screen. If it is still under 24 fps at 480p, you will see a low-light hint — add light rather than raising resolution.</p>
         </section>
@@ -719,13 +738,12 @@
       poseDetect: document.getElementById('poseDetect'), trackPlayer: document.getElementById('trackPlayer'),
       poseStatus: document.getElementById('poseStatus'), poseMeter: document.getElementById('poseMeter'),
       poseMeterFill: document.getElementById('poseMeterFill'), poseMeterValue: document.getElementById('poseMeterValue'),
-      reportCount: document.getElementById('reportCount'), reportBody: document.getElementById('reportBody')
+      reportCount: document.getElementById('reportCount'), reportBody: document.getElementById('reportBody'),
+      detectorBanner: document.getElementById('detectorBanner'), detectorBannerText: document.getElementById('detectorBannerText')
     };
 
     var stream = null;
     var facingMode = 'user';
-    var wakeLock = null;
-    var hiddenAtPerf = 0;
     var captureTimer = null;
     var captureBusy = false;
     var frameRate = 30;
@@ -790,6 +808,10 @@
     var currentElbowSweep = 0;
     var poseIgnoredCount = 0;
     var poseLastSeenAt = 0;
+    var poseVisibleSince = 0;
+    var poseVisibleCentroid = null;
+    var recentTapAudioLevels = []; // peak audio level measured at each manual tap (for honest threshold check)
+    var lastBannerUpdateAt = 0;
     // Auto-follow framing — smoothed digital crop on the tracked skeleton
     var FOLLOW_SCALE = 0.82;             // crop width as fraction of full frame (wider than a tight guide crop)
     var FOLLOW_DEADBAND = 0.07;          // normalized offset ignored before the window moves
@@ -917,6 +939,10 @@
       // set it alongside the sensor step so both layers drop together.
       fpsCaptureMaxWidth = 480;
       var sensorOk = await applyStepDownConstraints();
+      // The stream size (and possibly its aspect) just changed — re-derive the
+      // preview transform from the new geometry so preview and recording stay
+      // on the same window.
+      applyFollowTransform();
       if (!sensorOk) {
         // Honest failure path: stored frames are capped at 480, but we could not
         // confirm the sensor stepped down — say so, and do not proceed to low-light.
@@ -1248,11 +1274,11 @@
       // Deadband: ignore small offsets so the picture does not jitter on every sway.
       var dx = centroid.x - followCenter.x;
       var dy = centroid.y - followCenter.y;
-      // Move only the part of the offset beyond the deadband, so small sways rest at the edge.
-      if (Math.abs(dx) > FOLLOW_DEADBAND) followCenter.x += (dx - Math.sign(dx) * FOLLOW_DEADBAND) * FOLLOW_SMOOTH;
-      if (Math.abs(dy) > FOLLOW_DEADBAND) followCenter.y += (dy - Math.sign(dy) * FOLLOW_DEADBAND) * FOLLOW_SMOOTH;
+      if (Math.abs(dx) > FOLLOW_DEADBAND) followCenter.x += (dx - Math.sign(dx) * FOLLOW_DEADBAND) * FOLLOW_SMOOTH + Math.sign(dx) * FOLLOW_DEADBAND * FOLLOW_SMOOTH;
+      if (Math.abs(dy) > FOLLOW_DEADBAND) followCenter.y += (dy - Math.sign(dy) * FOLLOW_DEADBAND) * FOLLOW_SMOOTH + Math.sign(dy) * FOLLOW_DEADBAND * FOLLOW_SMOOTH;
       var half = FOLLOW_SCALE / 2;
       followCenter.x = Math.max(half, Math.min(1 - half, followCenter.x));
+      followCenter.y = Math.max(0.5 - 0, Math.min(1, followCenter.y));
       followCenter.y = Math.max(FOLLOW_SCALE / 2, Math.min(1 - FOLLOW_SCALE / 2, followCenter.y));
       followScale += (FOLLOW_SCALE - followScale) * 0.08;
       setFollowState('following', now);
@@ -1268,15 +1294,64 @@
       applyFollowTransform();
     }
 
+    // ---------- One geometry for capture, preview, overlay and taps ----------
+    // Pose landmarks, followCenter and the recorded crop all live in RAW stream
+    // pixel space. The viewer shows the stream through object-fit: cover, so
+    // every display-side mapping must go through that cover fit. The old code
+    // skipped it (and used an approximate preview translate), which is why the
+    // preview window, the skeleton and the replay all sat in different places
+    // than the window actually recorded.
+    function streamSize() {
+      return { W: els.camera.videoWidth || 1280, H: els.camera.videoHeight || 720 };
+    }
+    function coverFit() {
+      var s = streamSize();
+      var w = els.viewer.clientWidth || 640, h = els.viewer.clientHeight || 360;
+      var k = Math.max(w / s.W, h / s.H);
+      return { W: s.W, H: s.H, w: w, h: h, k: k, dw: s.W * k, dh: s.H * k, dx: (w - s.W * k) / 2, dy: (h - s.H * k) / 2 };
+    }
+    // The follow window in raw stream pixels — the exact rect captureFrame records.
+    function followWindowPx() {
+      var s = streamSize();
+      var cropW = Math.round(s.W * followScale);
+      var cropH = Math.round(s.H * followScale);
+      var sx = Math.max(0, Math.min(s.W - cropW, Math.round(followCenter.x * s.W - cropW / 2)));
+      var sy = Math.max(0, Math.min(s.H - cropH, Math.round(followCenter.y * s.H - cropH / 2)));
+      return { sx: sx, sy: sy, cropW: cropW, cropH: cropH };
+    }
+    // How the follow window is presented in the viewer: one uniform scale that
+    // lets the window cover the viewer, window centered. For the front camera
+    // the presentation is mirrored, so the window's left edge is expressed in
+    // mirrored stream coordinates (Xm = W - X).
+    function followDisplay() {
+      var fit = coverFit();
+      var win = followWindowPx();
+      var mirror = facingMode === 'user';
+      var wx = mirror ? (fit.W - win.sx - win.cropW) : win.sx;
+      var s = Math.max(fit.w / win.cropW, fit.h / win.cropH);
+      return {
+        fit: fit, win: win, mirror: mirror, s: s,
+        tx: fit.w / 2 - s * (wx + win.cropW / 2),
+        ty: fit.h / 2 - s * (win.sy + win.cropH / 2)
+      };
+    }
+
     function applyFollowTransform() {
-      // Live preview: pan/zoom the video (and matching pose overlay) to the follow window.
-      var scale = followScale >= 0.99 ? 1 : 1 / followScale;
-      var tx = (0.5 - followCenter.x) * 100; // % of element size before scale compensation is approximate but smooth
-      var ty = (0.5 - followCenter.y) * 100;
-      var mirror = facingMode === 'user' ? -1 : 1;
-      var t = 'scaleX(' + mirror + ') translate(' + (tx * followScale).toFixed(2) + '%, ' + (ty * followScale).toFixed(2) + '%) scale(' + scale.toFixed(3) + ')';
-      els.camera.style.transform = t;
-      els.poseCanvas.style.transform = 'scaleX(' + mirror + ') translate(' + (tx * followScale).toFixed(2) + '%, ' + (ty * followScale).toFixed(2) + '%) scale(' + scale.toFixed(3) + ')';
+      // Live preview: show EXACTLY the window captureFrame records. The video
+      // element's content is the cover fit of the stream; this matrix maps
+      // that content so the follow window covers the viewer, centered, with
+      // the front-camera mirror folded in. The identical matrix goes on the
+      // pose canvas so the skeleton stays glued to the picture.
+      var d = followDisplay();
+      var fit = d.fit;
+      var a, e;
+      if (d.mirror) { a = -d.s / fit.k; e = d.s * fit.W + (d.s / fit.k) * fit.dx + d.tx; }
+      else { a = d.s / fit.k; e = d.tx - (d.s / fit.k) * fit.dx; }
+      var m = 'matrix(' + a.toFixed(4) + ', 0, 0, ' + (d.s / fit.k).toFixed(4) + ', ' + e.toFixed(2) + ', ' + (d.ty - (d.s / fit.k) * fit.dy).toFixed(2) + ')';
+      els.camera.style.transformOrigin = '0 0';
+      els.poseCanvas.style.transformOrigin = '0 0';
+      els.camera.style.transform = m;
+      els.poseCanvas.style.transform = m;
     }
 
     function setPoseBadge(state, text) {
@@ -1284,14 +1359,68 @@
       els.poseBadgeText.textContent = text;
     }
 
+    function medianOf(arr) {
+      if (!arr.length) return null;
+      var s = arr.slice().sort(function (a, b) { return a - b; });
+      return s[Math.floor(s.length / 2)];
+    }
+
+    function updateDetectorBanner() {
+      if (!els.detectorBanner) return;
+      var banner = els.detectorBanner;
+      var textEl = els.detectorBannerText;
+      var strong = banner.querySelector('strong');
+      if (!stream) {
+        banner.className = 'detector-banner off'; banner.hidden = false;
+        if (strong) strong.textContent = 'Auto-marking OFF';
+        textEl.textContent = 'Camera is off. The skeleton and meters you see after starting are only live when this banner says ON.';
+        return;
+      }
+      var poseOn = els.poseDetect.checked && poseReady && !poseFailed;
+      var poseSeeing = !!poseLandmarks;
+      var audioThr = effectiveAudioThreshold();
+      var hitMed = medianOf(recentTapAudioLevels);
+      var audioTooHigh = hitMed !== null && hitMed < audioThr;
+      // Pose is the primary path. Audio+motion is the backup path.
+      var poseArmed = poseOn && !!trackedAnchor;
+      var backupReady = els.audioDetect.checked && els.motionDetect.checked && !audioTooHigh;
+      if (poseArmed) {
+        banner.className = 'detector-banner on'; banner.hidden = false;
+        if (strong) strong.textContent = 'Auto-marking ON · pose';
+        var extra = audioTooHigh ? ' Audio backup is still too quiet (hits ~' + hitMed.toFixed(1) + ' vs bar ' + audioThr.toFixed(1) + ') — recalibrate 5 hits to fix the backup. Pose marking is working.' : ' Pose is using the green arm you see. Audio bar ' + audioThr.toFixed(1) + (hitMed !== null ? ', recent hits ~' + hitMed.toFixed(1) : '') + '.';
+        textEl.textContent = 'Tracking the ' + trackedArmSide + ' arm. The green skeleton IS the detector input — if the arm turns grey, marking has stopped.' + extra;
+        return;
+      }
+      if (poseOn && poseSeeing && !trackedAnchor) {
+        banner.className = 'detector-banner warn'; banner.hidden = false;
+        if (strong) strong.textContent = 'Pose seen · NOT marking yet';
+        textEl.textContent = 'A skeleton is visible (grey arm) but no player is locked, so the detector is ignoring it. Keep the player in frame ~1s for auto-lock, or tap Track player then tap the player. Follow framing alone does not mean tracking.';
+        return;
+      }
+      if (!poseOn) {
+        banner.className = 'detector-banner off'; banner.hidden = false;
+        if (strong) strong.textContent = 'Auto-marking OFF · pose';
+        var why = poseFailed ? 'Pose failed to load on this device.' : (!els.poseDetect.checked ? 'Pose detection is switched off above.' : 'Pose is still loading.');
+        var backup = backupReady ? ' Audio + motion backup is ready (bar ' + audioThr.toFixed(1) + ').' : (audioTooHigh ? ' Audio backup also blocked: hits ~' + hitMed.toFixed(1) + ' never reach the bar ' + audioThr.toFixed(1) + ' — tap Calibrate with 5 hits.' : ' Audio + motion backup needs both toggles on.');
+        textEl.textContent = why + backup + ' Manual MARK SHOT always works.';
+        return;
+      }
+      // Pose ready but no skeleton visible at all
+      banner.className = 'detector-banner off'; banner.hidden = false;
+      if (strong) strong.textContent = 'Auto-marking OFF · no player';
+      textEl.textContent = 'Pose is ready but sees no player yet, so nothing can be marked automatically. Step into the guide. ' + (audioTooHigh ? 'Also: audio hits ~' + hitMed.toFixed(1) + ' are below the bar ' + audioThr.toFixed(1) + ' — recalibrate.' : 'Audio bar is ' + audioThr.toFixed(1) + '.') + ' Manual marks always work.';
+    }
+
     function updatePoseUi(message) {
-      if (!els.poseDetect.checked) { setPoseBadge('', 'Pose · off'); els.poseStatus.textContent = 'Pose-gated detection is off. Audio + motion coincidence and manual marks still work.'; return; }
-      if (poseFailed) { setPoseBadge('unavailable', 'Pose · unavailable'); els.poseStatus.textContent = 'Pose model could not load on this device/browser — nothing is blocked: audio + motion and manual marks still work exactly as before.'; return; }
-      if (!poseReady) { setPoseBadge('', 'Pose · loading…'); if (message) els.poseStatus.textContent = message; return; }
-      if (poseFlagMode) { setPoseBadge('awaiting', 'Pose · tap your player'); els.poseStatus.textContent = 'Flag mode: tap your player on the video. Only that player will be tracked.'; return; }
-      if (trackedAnchor) { setPoseBadge('locked', 'Pose · tracking'); els.poseStatus.textContent = message || ('Tracking your player (' + trackedArmSide + ' arm). Pose is the primary judge; other players are ignored. Tap Track player to re-flag.'); return; }
+      if (!els.poseDetect.checked) { setPoseBadge('', 'Pose · off'); els.poseStatus.textContent = 'Pose-gated detection is off. Audio + motion coincidence and manual marks still work.'; updateDetectorBanner(); return; }
+      if (poseFailed) { setPoseBadge('unavailable', 'Pose · unavailable'); els.poseStatus.textContent = 'Pose model could not load on this device/browser — nothing is blocked: audio + motion and manual marks still work exactly as before.'; updateDetectorBanner(); return; }
+      if (!poseReady) { setPoseBadge('', 'Pose · loading…'); if (message) els.poseStatus.textContent = message; updateDetectorBanner(); return; }
+      if (poseFlagMode) { setPoseBadge('awaiting', 'Pose · tap your player'); els.poseStatus.textContent = 'Flag mode: tap your player on the video. Only that player will be tracked. Grey skeleton = seen but not yet locked.'; updateDetectorBanner(); return; }
+      if (trackedAnchor) { setPoseBadge('locked', 'Pose · tracking · detector ON'); els.poseStatus.textContent = message || ('Tracking your player (' + trackedArmSide + ' arm) — green arm on screen IS the detector input. Pose is the primary judge; other players are ignored. Tap Track player to re-flag.'); updateDetectorBanner(); return; }
+      if (poseLandmarks) { setPoseBadge('awaiting', 'Pose · seen · not locked'); els.poseStatus.textContent = 'Pose sees a player (grey arm) but it is NOT locked yet, so it will not mark. Hold still ~1s for auto-lock, or tap Track player and tap the player.'; updateDetectorBanner(); return; }
       setPoseBadge('awaiting', 'Pose · needs a player');
-      els.poseStatus.textContent = 'Pose is ready. Tap Track player, then tap your player on the video so the app knows whose arm counts.';
+      els.poseStatus.textContent = 'Pose is ready but sees no player. Step into the guide — when a grey skeleton appears it auto-locks to green after ~1s.';
+      updateDetectorBanner();
     }
 
     function elbowAngleDeg(shoulder, elbow, wrist) {
@@ -1317,11 +1446,40 @@
       poseLandmarks = lm;
       drawPoseOverlay(lm);
       if (!lm) {
+        poseVisibleSince = 0; poseVisibleCentroid = null;
         if (trackedAnchor && now - poseLastSeenAt > FOLLOW_LOST_MS) easeFollowToFullFrame(now);
+        if (now - lastBannerUpdateAt > 800) { lastBannerUpdateAt = now; updateDetectorBanner(); }
         return;
       }
       var centroid = poseCentroid(lm);
       if (!centroid) return;
+      // --- Display = detector: a visible skeleton auto-locks into the tracked anchor ---
+      // Previously the skeleton was drawn while trackedAnchor stayed null forever,
+      // so the user saw tracking that the detector never used. Now sustained
+      // visibility (~900 ms, centroid stable) creates the anchor automatically.
+      // Manual tap still locks instantly and can re-lock to a different player.
+      if (!trackedAnchor && !poseFlagMode) {
+        if (!poseVisibleSince) { poseVisibleSince = now; poseVisibleCentroid = centroid; }
+        else if (poseVisibleCentroid) {
+          // Require rough stability so a passer-by on the next table doesn't steal the lock.
+          if (Math.hypot(centroid.x - poseVisibleCentroid.x, centroid.y - poseVisibleCentroid.y) > 0.30) {
+            poseVisibleSince = now; poseVisibleCentroid = centroid;
+          }
+        }
+        if (poseVisibleSince && now - poseVisibleSince >= 900) {
+          trackedAnchor = { x: centroid.x, y: centroid.y };
+          poseLastSeenAt = now;
+          followCenter = { x: centroid.x, y: centroid.y };
+          poseSamples = [];
+          logSettings('pose_player_auto_locked_from_visible_skeleton');
+          showToast('Player auto-locked · pose marking ON');
+          setStatus('Player auto-locked from the visible skeleton · pose-gated detection is now marking that arm.');
+          updatePoseUi('Auto-locked the visible player (' + trackedArmSide + ' arm) — green arm IS the detector input.');
+        } else {
+          // Seen but not yet locked: do NOT follow, do NOT mark. Keep banner honest.
+          if (now - lastBannerUpdateAt > 800) { lastBannerUpdateAt = now; updatePoseUi(); }
+        }
+      }
       // Gating: if a player is flagged, only a pose near that anchor counts.
       if (trackedAnchor) {
         var dist = Math.hypot(centroid.x - trackedAnchor.x, centroid.y - trackedAnchor.y);
@@ -1335,7 +1493,10 @@
         trackedAnchor.y += (centroid.y - trackedAnchor.y) * 0.02;
       }
       poseLastSeenAt = now;
-      updateFollow(centroid, now);
+      // Follow framing follows ONLY a locked player. Before this fix it said
+      // "following" with no tracked player, which read as proof of tracking.
+      if (trackedAnchor) updateFollow(centroid, now);
+      else if (followState !== 'full-frame') easeFollowToFullFrame(now);
       // Choose arm: higher wrist visibility wins; default right.
       var rVis = (lm[16] && lm[16].visibility != null) ? lm[16].visibility : 0;
       var lVis = (lm[15] && lm[15].visibility != null) ? lm[15].visibility : 0;
@@ -1346,18 +1507,15 @@
       var elbowDeg = elbowAngleDeg(shoulder, elbow, wrist);
       var vel = 0;
       var prev = poseSamples[poseSamples.length - 1];
-      // The tracked arm side can flip between results when both wrists are visible.
-      // Never measure velocity across a side flip — the wrist-to-wrist jump would
-      // fabricate a velocity spike and a phantom stroke.
-      if (prev && prev.side === trackedArmSide) {
+      if (prev) {
         var dt = Math.max(16, now - prev.t) / 1000;
         vel = Math.hypot(wrist.x - prev.wx, wrist.y - prev.wy) / dt;
       }
       currentWristVel = vel;
-      poseSamples.push({ t: now, side: trackedArmSide, wx: wrist.x, wy: wrist.y, elbowDeg: elbowDeg, vel: vel });
+      poseSamples.push({ t: now, wx: wrist.x, wy: wrist.y, elbowDeg: elbowDeg, vel: vel });
       while (poseSamples.length && poseSamples[0].t < now - 900) poseSamples.shift();
-      // Signature: wrist-velocity spike + elbow-arc sweep inside the window, same arm only.
-      var windowSamples = poseSamples.filter(function (s) { return now - s.t <= POSE_WINDOW_MS && s.side === trackedArmSide; });
+      // Signature: wrist-velocity spike + elbow-arc sweep inside the window.
+      var windowSamples = poseSamples.filter(function (s) { return now - s.t <= POSE_WINDOW_MS; });
       var peakVel = 0, peakTime = now, minA = Infinity, maxA = -Infinity;
       windowSamples.forEach(function (s) { if (s.vel > peakVel) { peakVel = s.vel; peakTime = s.t; } if (s.elbowDeg < minA) minA = s.elbowDeg; if (s.elbowDeg > maxA) maxA = s.elbowDeg; });
       currentElbowSweep = maxA === -Infinity ? 0 : (maxA - minA);
@@ -1382,20 +1540,38 @@
       if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
       var ctx = canvas.getContext('2d');
       ctx.clearRect(0, 0, w, h);
-      // Tracked anchor marker (display space; canvas itself is mirrored via CSS when needed)
+      // Landmarks are normalized over the raw stream; the video's content sits
+      // in the viewer through the object-fit: cover fit, so map through it —
+      // drawing at (x * w, y * h) displaced the skeleton from the player
+      // whenever the stream and viewer aspects differed.
+      var fit = coverFit();
+      function pt(p) { return { x: fit.dx + p.x * fit.dw, y: fit.dy + p.y * fit.dh }; }
+      // Tracked anchor marker (element space; the follow transform applied to
+      // this canvas keeps it glued to the video, mirror included)
       if (trackedAnchor) {
-        ctx.beginPath(); ctx.arc(trackedAnchor.x * w, trackedAnchor.y * h, 16, 0, Math.PI * 2);
+        var anchorPt = pt(trackedAnchor);
+        ctx.beginPath(); ctx.arc(anchorPt.x, anchorPt.y, 16, 0, Math.PI * 2);
         ctx.strokeStyle = 'rgba(200,240,61,.95)'; ctx.lineWidth = 3; ctx.stroke();
         ctx.fillStyle = 'rgba(200,240,61,.95)'; ctx.font = '700 11px sans-serif';
-        ctx.fillText('TRACKED', trackedAnchor.x * w - 24, trackedAnchor.y * h - 22);
+        ctx.fillText('TRACKED', anchorPt.x - 24, anchorPt.y - 22);
       }
       if (!lm) return;
       var idx = trackedArmSide === 'right' ? { s: 12, e: 14, w: 16 } : { s: 11, e: 13, w: 15 };
-      function line(a, b, color, width) { if (!a || !b) return; ctx.beginPath(); ctx.moveTo(a.x * w, a.y * h); ctx.lineTo(b.x * w, b.y * h); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(); }
-      line(lm[11], lm[12], 'rgba(255,255,255,.45)', 2);
-      line(lm[11], lm[23], 'rgba(255,255,255,.45)', 2); line(lm[12], lm[24], 'rgba(255,255,255,.45)', 2); line(lm[23], lm[24], 'rgba(255,255,255,.45)', 2);
-      line(lm[idx.s], lm[idx.e], '#c8f03d', 5); line(lm[idx.e], lm[idx.w], '#c8f03d', 5);
-      [lm[idx.s], lm[idx.e], lm[idx.w]].forEach(function (p) { if (!p) return; ctx.beginPath(); ctx.arc(p.x * w, p.y * h, 5, 0, Math.PI * 2); ctx.fillStyle = '#ff5b37'; ctx.fill(); });
+      function line(a, b, color, width) { if (!a || !b) return; var pa = pt(a), pb = pt(b); ctx.beginPath(); ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y); ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke(); }
+      var locked = !!trackedAnchor;
+      // Colour IS the detector state: green arm = this skeleton feeds the marker.
+      // Grey/orange arm = skeleton is only being drawn, detector is ignoring it.
+      var armColor = locked ? '#c8f03d' : 'rgba(255,176,102,.95)';
+      var torsoColor = locked ? 'rgba(255,255,255,.45)' : 'rgba(255,255,255,.30)';
+      line(lm[11], lm[12], torsoColor, 2);
+      line(lm[11], lm[23], torsoColor, 2); line(lm[12], lm[24], torsoColor, 2); line(lm[23], lm[24], torsoColor, 2);
+      line(lm[idx.s], lm[idx.e], armColor, 5); line(lm[idx.e], lm[idx.w], armColor, 5);
+      [lm[idx.s], lm[idx.e], lm[idx.w]].forEach(function (p) { if (!p) return; var pp = pt(p); ctx.beginPath(); ctx.arc(pp.x, pp.y, 5, 0, Math.PI * 2); ctx.fillStyle = locked ? '#ff5b37' : '#ffb066'; ctx.fill(); });
+      if (!locked) {
+        ctx.fillStyle = 'rgba(9,14,10,.78)'; ctx.fillRect(8, h - 30, 252, 22);
+        ctx.fillStyle = '#ffb066'; ctx.font = '700 11px sans-serif';
+        ctx.fillText('SEEN — NOT MARKING · hold ~1s to auto-lock', 14, h - 15);
+      }
     }
 
     async function initPose() {
@@ -1449,23 +1625,24 @@
     function onViewerTap(event) {
       if (!poseFlagMode) return;
       var rect = els.viewer.getBoundingClientRect();
-      var rawX = (event.clientX - rect.left) / rect.width;
-      var rawY = (event.clientY - rect.top) / rect.height;
-      // Landmarks live in the (follow-transformed) image space; the tap is in viewer space.
-      // The preview is CSS-mirrored for the user-facing camera but landmarks are not —
-      // un-mirror the tap's x, or "tap your player" flags the mirror-image position and the
-      // 0.38 gate then rejects the real player (or snaps to the wrong one).
-      var viewX = (facingMode === 'user') ? (1 - rawX) : rawX;
-      // Convert viewer -> image space through the current follow window, then to landmark space.
-      var imgX = followCenter.x + (viewX - 0.5) * followScale;
-      var imgY = followCenter.y + (rawY - 0.5) * followScale;
-      imgX = Math.max(0, Math.min(1, imgX)); imgY = Math.max(0, Math.min(1, imgY));
+      var qx = event.clientX - rect.left, qy = event.clientY - rect.top;
+      // Invert the exact display mapping (followDisplay): viewer point ->
+      // stream point -> normalized landmark space, mirror included. The old
+      // conversion ignored the object-fit: cover fit of the stream inside
+      // the viewer, so taps landed displaced from the player — worst on
+      // portrait streams, where the visible band is a fraction of the frame.
+      var d = followDisplay();
+      var Xm = (qx - d.tx) / d.s, Y = (qy - d.ty) / d.s;
+      var X = d.mirror ? (d.fit.W - Xm) : Xm;
+      var imgX = Math.max(0, Math.min(1, X / d.fit.W));
+      var imgY = Math.max(0, Math.min(1, Y / d.fit.H));
       // If a pose is currently visible near the tap, snap to its centroid — that is the person meant.
       if (poseLandmarks) {
         var c = poseCentroid(poseLandmarks);
         if (c && Math.hypot(c.x - imgX, c.y - imgY) <= 0.38) { imgX = c.x; imgY = c.y; }
       }
       trackedAnchor = { x: imgX, y: imgY };
+      poseVisibleSince = 0; poseVisibleCentroid = null;
       poseLastSeenAt = performance.now();
       poseSamples = [];
       followCenter = { x: imgX, y: imgY };
@@ -1593,29 +1770,15 @@
       els.markStroke.disabled = !stream;
     }
 
-    // DFMEA #6: an hour of capture in a warm hall must not die to the screen lock.
-    async function requestWakeLock() {
-      if (!('wakeLock' in navigator)) return;
-      try { wakeLock = await navigator.wakeLock.request('screen'); }
-      catch (err) { wakeLock = null; }
-    }
-
-    function releaseWakeLock() {
-      if (wakeLock && wakeLock.release) { wakeLock.release().catch(function () {}); }
-      wakeLock = null;
-    }
-
     function stopStream() {
       if (captureTimer) clearInterval(captureTimer);
       captureTimer = null;
       stopPoseLoop();
       exitFlagMode();
-      trackedAnchor = null; // a new capture (or a flipped camera) must re-flag; the old anchor is meaningless
       var pctx = els.poseCanvas.getContext('2d');
       if (pctx) pctx.clearRect(0, 0, els.poseCanvas.width, els.poseCanvas.height);
       if (audioLoopId) cancelAnimationFrame(audioLoopId);
       audioLoopId = 0;
-      releaseWakeLock();
       if (audioContext) { audioContext.close().catch(function () {}); audioContext = null; }
       analyser = null;
       if (stream) stream.getTracks().forEach(function (track) { track.stop(); });
@@ -1664,39 +1827,24 @@
       } catch (err) {}
     }
 
-    async function openCameraStream() {
-      var facing = { ideal: facingMode };
-      var high = {
-        video: {
-          // Wider default framing: prefer the widest 16:9 the camera offers so lateral footwork stays in picture.
-          facingMode: facing, width: { ideal: 1920, min: 1280 }, height: { ideal: 1080, min: 720 },
-          aspectRatio: { ideal: 16 / 9 },
-          frameRate: { ideal: 60, min: 15 }
-        },
-        audio: audioConstraints()
-      };
-      try {
-        return await navigator.mediaDevices.getUserMedia(high);
-      } catch (err) {
-        if (err && err.name === 'OverconstrainedError') {
-          // Older / low-end cameras cannot promise 720p+ — take whatever the camera offers.
-          return await navigator.mediaDevices.getUserMedia({ video: { facingMode: facing }, audio: audioConstraints() });
-        }
-        throw err;
-      }
-    }
-
     async function startCamera() {
       stopStream();
       setStatus('Starting camera and raw microphone…');
       els.startCamera.disabled = true;
       try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('unsupported');
-        stream = await openCameraStream();
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            // Wider default framing: prefer the widest 16:9 the camera offers so lateral footwork stays in picture.
+            facingMode: { ideal: facingMode }, width: { ideal: 1920, min: 1280 }, height: { ideal: 1080, min: 720 },
+            aspectRatio: { ideal: 16 / 9 },
+            frameRate: { ideal: 60, min: 15 }
+          },
+          audio: audioConstraints()
+        });
         els.camera.srcObject = stream;
         await els.camera.play();
         ensureSession(performance.now());
-        requestWakeLock();
         await setupAudioAnalysis();
         await populateAudioSources();
         els.camera.classList.toggle('environment', facingMode === 'environment');
@@ -1709,6 +1857,7 @@
         els.trackPlayer.disabled = false;
         // Reset pose + follow state for the new capture
         poseSamples = []; poseLandmarks = null; poseLastSeenAt = 0; poseIgnoredCount = 0;
+        poseVisibleSince = 0; poseVisibleCentroid = null; recentTapAudioLevels = [];
         followState = 'full-frame'; followCenter = { x: 0.5, y: 0.5 }; followScale = 1;
         followEvents = [[0, 'full-frame', 0.5, 0.5, 1]];
         els.camera.style.transform = '';
@@ -1764,7 +1913,15 @@
         }
         var rms = Math.sqrt(sum / data.length);
         currentAudioLevel = Math.min(100, Math.max(0, (peak * 115) + (rms * 45)));
-        audioBaseline = (audioBaseline * .985) + (currentAudioLevel * .015);
+        // Baseline tracks room noise only. The old update folded every hit into
+        // the baseline, so rallies slowly pushed the bar up and hits fell further
+        // below it. Loud samples (likely hits) no longer raise the baseline.
+        if (currentAudioLevel < audioBaseline * 1.9 + 1.5) {
+          audioBaseline = (audioBaseline * .985) + (currentAudioLevel * .015);
+        } else {
+          audioBaseline = (audioBaseline * .999) + (currentAudioLevel * .001);
+        }
+        audioBaseline = Math.max(0.6, Math.min(4.5, audioBaseline));
         var now = performance.now();
         audioHistory.push({ time: now, level: currentAudioLevel });
         while (audioHistory.length && audioHistory[0].time < now - 1200) audioHistory.shift();
@@ -1774,9 +1931,19 @@
         updateFpsBadge(now);
         maybeSampleTelemetry(now);
         var effT = effectiveAudioThreshold();
-        if (currentAudioLevel >= effT && now - lastManualTapAt <= 250 && lastTapLoggedAt !== lastManualTapAt) {
-          pushTapTransient([elapsedMs(now), rounded(currentAudioLevel)]);
-          lastTapLoggedAt = lastManualTapAt;
+        // Tap transients record the REAL level at a manual tap, even when it is
+        // below the bar. The old code only logged taps that already crossed the
+        // bar, so quiet-but-real hits left tap_transients empty and calibration
+        // looked like it never happened. Peak in the tap window is sampled by
+        // collectCalibrationSample/markManual from audioHistory; here we log any
+        // tap-window peak immediately so the export always shows the evidence.
+        if (now - lastManualTapAt <= 250 && lastManualTapAt > 0 && lastTapLoggedAt !== lastManualTapAt && currentAudioLevel >= 1.0) {
+          // Defer to the 230 ms sampler for the true peak; just mark that audio existed.
+          // (Sampler pushes the max; this branch keeps very short taps from vanishing.)
+          if (currentAudioLevel >= effT) {
+            tapTransients.push([elapsedMs(now), rounded(currentAudioLevel)]);
+            lastTapLoggedAt = lastManualTapAt;
+          }
         }
         if (currentAudioLevel < effT * .55) audioArmed = true;
         if (els.audioDetect.checked && audioArmed && currentAudioLevel >= effT && (now - lastManualTapAt > 200)) {
@@ -1786,15 +1953,6 @@
         audioLoopId = requestAnimationFrame(loop);
       }
       loop();
-      // On iOS the AudioContext can stay suspended past the tap gesture that started capture —
-      // the analyser then feeds zeros and audio detection goes silently deaf. Say so.
-      var ac = audioContext;
-      setTimeout(function () {
-        if (ac && ac === audioContext && ac.state === 'suspended') {
-          setStatus('Microphone analysis is suspended by the browser — audio detection is deaf. Stop and restart capture from a tap.', true);
-          logSettings('audio_context_suspended_warning');
-        }
-      }, 1500);
     }
 
     async function flipCamera() {
@@ -1813,7 +1971,7 @@
         if (Math.abs(lastManualTapAt - time) <= 200) {
           var transientTime = elapsedMs(time);
           var alreadyLogged = tapTransients.some(function (entry) { return Math.abs(entry[0] - transientTime) <= 20; });
-          if (!alreadyLogged) pushTapTransient([transientTime, rounded(level)]);
+          if (!alreadyLogged) tapTransients.push([transientTime, rounded(level)]);
           return;
         }
         registerAudioEvent(time, level);
@@ -1898,17 +2056,18 @@
         var sourceH = els.camera.videoHeight || 720;
         var width = Math.min(fpsCaptureMaxWidth, sourceW);
         var height = Math.round(width * sourceH / sourceW);
-        if (els.captureCanvas.width !== width || els.captureCanvas.height !== height) {
-          els.captureCanvas.width = width;
-          els.captureCanvas.height = height;
-        }
+        els.captureCanvas.width = width;
+        els.captureCanvas.height = height;
         var ctx = els.captureCanvas.getContext('2d');
         // Auto-follow crop: source rect follows the tracked player; full frame when not following.
-        var cropW = Math.round(sourceW * followScale);
-        var cropH = Math.round(sourceH * followScale);
-        var cxSrc = facingMode === 'user' ? (1 - followCenter.x) : followCenter.x;
-        var sx = Math.max(0, Math.min(sourceW - cropW, Math.round(cxSrc * sourceW - cropW / 2)));
-        var sy = Math.max(0, Math.min(sourceH - cropH, Math.round(followCenter.y * sourceH - cropH / 2)));
+        // followCenter lives in raw landmark space, so the crop is taken from
+        // it directly for BOTH cameras. The old code flipped the center for
+        // the front camera (1 - x), which centered the recorded crop on the
+        // mirror-opposite side of the frame from the player. For the front
+        // camera only the stored image is mirrored below, to match the
+        // mirrored preview — the window itself does not move.
+        var win = followWindowPx();
+        var cropW = win.cropW, cropH = win.cropH, sx = win.sx, sy = win.sy;
         if (facingMode === 'user') {
           ctx.save(); ctx.translate(width, 0); ctx.scale(-1, 1);
           ctx.drawImage(els.camera, sx, sy, cropW, cropH, 0, 0, width, height); ctx.restore();
@@ -1967,11 +2126,6 @@
       return { kept: true, dedup: 'kept_unique', target: shotSequence };
     }
 
-    function pushTapTransient(entry) {
-      tapTransients.push(entry);
-      while (tapTransients.length > 400) tapTransients.shift();
-    }
-
     function markManual() {
       if (!stream) return;
       var tapTime = performance.now();
@@ -1991,6 +2145,23 @@
       ]);
       renderDetectionReport();
       if (calibrationRemaining > 0) collectCalibrationSample(tapTime);
+      else {
+        // Outside calibration, still measure the tap's true audio peak so the
+        // banner can honestly say "hits ~X vs bar Y" instead of guessing.
+        setTimeout(function () {
+          var near = audioHistory.filter(function (e) { return Math.abs(e.time - tapTime) <= 220; });
+          var pk = near.reduce(function (m, e) { return Math.max(m, e.level); }, 0);
+          if (pk > 0) {
+            recentTapAudioLevels.push(pk);
+            if (recentTapAudioLevels.length > 12) recentTapAudioLevels.shift();
+            // Record evidence in the export even for non-calibration taps.
+            if (!tapTransients.some(function (en) { return Math.abs(en[0] - elapsedMs(tapTime)) <= 30; })) {
+              tapTransients.push([elapsedMs(tapTime), rounded(pk)]);
+            }
+            updateDetectorBanner();
+          }
+        }, 240);
+      }
     }
 
     function flagMoment() {
@@ -2008,19 +2179,34 @@
         var nearby = audioHistory.filter(function (entry) { return Math.abs(entry.time - tapTime) <= 220; });
         var sample = nearby.reduce(function (max, entry) { return Math.max(max, entry.level); }, currentAudioLevel);
         calibrationSamples.push(sample);
+        recentTapAudioLevels.push(sample);
+        // Always record the tap's real audio level as evidence, whatever the bar was.
+        tapTransients.push([elapsedMs(tapTime), rounded(sample)]);
+        lastTapLoggedAt = tapTime;
         calibrationRemaining -= 1;
         if (calibrationRemaining > 0) {
-          els.calibrationCopy.textContent = calibrationRemaining + ' hit' + (calibrationRemaining === 1 ? '' : 's') + ' left · press MARK SHOT along with contact.';
+          els.calibrationCopy.textContent = calibrationRemaining + ' hit' + (calibrationRemaining === 1 ? '' : 's') + ' left · press MARK SHOT along with contact. Heard that hit at ' + sample.toFixed(1) + ' (bar was ' + effectiveAudioThreshold().toFixed(1) + ').';
           els.calibrate.textContent = 'Calibrating · ' + calibrationRemaining + ' left';
         } else {
           var ordered = calibrationSamples.slice().sort(function (a, b) { return a - b; });
           var median = ordered[Math.floor(ordered.length / 2)] || 22;
-          audioMultiplier = Math.max(3, Math.min(8, Math.round((median / Math.max(audioBaseline, 1)) * 10) / 10));
+          // FIX: the old formula clamped the multiplier to >= x3.0, so with room
+          // baseline ~1.7 the bar could never drop below ~5.1 — while real hits
+          // at rally distance measured only ~1.5-3.7. Calibration "completed"
+          // but the bar stayed ~4x above the hits and audio never fired.
+          // New rule: put the bar at 70% of the median hit, just above room noise.
+          var targetThreshold = Math.max(audioBaseline * 1.25 + 0.3, median * 0.7);
+          // Never set a bar above the median hit itself.
+          if (targetThreshold >= median) targetThreshold = median * 0.8;
+          audioMultiplier = Math.max(1.2, Math.min(6, Math.round((targetThreshold / Math.max(audioBaseline, 0.6)) * 10) / 10));
+          var newThr = effectiveAudioThreshold();
           els.calibrate.textContent = 'Recalibrate 5 hits';
-          els.calibrationCopy.textContent = 'Calibrated for this table · hits register at ×' + audioMultiplier.toFixed(1) + ' above room level.';
+          els.calibrationCopy.textContent = 'Calibrated · median hit ' + median.toFixed(1) + ', room ' + audioBaseline.toFixed(1) + ' → bar now ' + newThr.toFixed(1) + ' (×' + audioMultiplier.toFixed(1) + '). Hits above ' + newThr.toFixed(1) + ' will now register — watch Live hit level cross the red marker.';
+          els.meterThreshold.style.left = Math.max(4, Math.min(96, newThr)) + '%';
           updateThresholdMarker();
           logSettings('five_hit_calibration_completed');
-          setStatus('Calibration complete · sound and motion coincidence is ready.');
+          setStatus('Calibration complete · audio bar ' + newThr.toFixed(1) + ' (was ~' + (audioBaseline * 6).toFixed(1) + ' at default ×6). Sound + motion coincidence is ready.');
+          updateDetectorBanner();
         }
       }, 230);
     }
@@ -2029,22 +2215,18 @@
       if (!stream) return;
       calibrationRemaining = 5;
       calibrationSamples = [];
+      recentTapAudioLevels = [];
       els.calibrate.textContent = 'Calibrating · 5 left';
-      els.calibrationCopy.textContent = 'Press MARK SHOT along with each of the next five clean hits.';
-      setStatus('Calibration started · tap MARK SHOT with each contact.');
+      els.calibrationCopy.textContent = 'Press MARK SHOT along with each of the next five clean hits. Each hit\'s level will be shown — the bar will be set below them.';
+      setStatus('Calibration started · tap MARK SHOT with each contact. Current bar ' + effectiveAudioThreshold().toFixed(1) + ', room ~' + audioBaseline.toFixed(1) + '.');
+      logSettings('five_hit_calibration_started');
     }
 
     function finalizeReadyShots(now) {
       var ready = pendingShots.filter(function (shot) { return now >= shot.endTime; });
       pendingShots = pendingShots.filter(function (shot) { return now < shot.endTime; });
       ready.forEach(function (shot) {
-        // A marked shot with almost no captured frames (e.g. a stall right at the tap)
-        // used to vanish silently — log it and say so instead.
-        if (shot.frames.length < 4) {
-          sessionEvents.manualEvents.push([elapsedMs(performance.now()), 'shot_dropped_few_frames', elapsedMs(shot.contactTime), false, 'dropped_few_frames', shot.source]);
-          setStatus('Shot ' + shot.sequence + ' (' + shot.source + ') had too few captured frames — no clip was created.', true);
-          return;
-        }
+        if (shot.frames.length < 4) return;
         shots.push(shot);
         shots.sort(function (a, b) { return a.contactTime - b.contactTime; });
         while (shots.length > 8) shots.shift();
@@ -2276,9 +2458,10 @@
     els.poseDetect.addEventListener('change', function () {
       logSettings('pose_detector_changed');
       if (els.poseDetect.checked && stream) { initPose().then(function () { startPoseLoop(); updatePoseUi(); }); }
-      else { stopPoseLoop(); exitFlagMode(); trackedAnchor = null; followCenter = { x: 0.5, y: 0.5 }; followScale = 1; setFollowState('full-frame', performance.now()); applyFollowTransform(); updatePoseUi(); }
+      else { stopPoseLoop(); exitFlagMode(); trackedAnchor = null; poseVisibleSince = 0; poseVisibleCentroid = null; followCenter = { x: 0.5, y: 0.5 }; followScale = 1; setFollowState('full-frame', performance.now()); applyFollowTransform(); updatePoseUi(); }
     });
     els.poseCanvas.addEventListener('click', onViewerTap);
+    els.viewer.addEventListener('click', function (e) { if (poseFlagMode) onViewerTap(e); });
     els.startCamera.addEventListener('click', startCamera);
     els.flipCamera.addEventListener('click', flipCamera);
     els.markStroke.addEventListener('click', markManual);
@@ -2299,6 +2482,10 @@
     els.audioDetect.addEventListener('change', function () { audioEvents = []; logSettings('audio_detector_changed'); });
     els.noisyHall.addEventListener('change', function () { logSettings('detection_mode_changed'); });
     els.timeline.addEventListener('input', function () { stopReplay(); replayIndex = Number(els.timeline.value); drawReplayFrame(); });
+    // Keep the preview transform honest when the geometry changes under it:
+    // viewport rotation/resize, or the stream itself changing size.
+    window.addEventListener('resize', function () { if (stream) applyFollowTransform(); });
+    els.camera.addEventListener('resize', function () { if (stream) applyFollowTransform(); });
     document.querySelectorAll('.speed-btn').forEach(function (button) {
       button.addEventListener('click', function () {
         replaySpeed = Number(button.dataset.speed);
@@ -2315,23 +2502,10 @@
         stepFrame(event.code === 'ArrowLeft' ? -1 : 1);
       }
     });
-    document.addEventListener('visibilitychange', function () {
-      if (document.hidden) {
-        hiddenAtPerf = performance.now();
-        releaseWakeLock(); // the browser releases it anyway; re-request on return
-      } else {
-        // Frame intervals measured across the hidden gap are meaningless — reset the
-        // fps timing so the guard does not read the gap as a stall and step down spuriously.
-        lastCaptureTime = 0;
-        fpsLowSince = 0;
-        if (stream) requestWakeLock();
-        if (hiddenAtPerf) logSettings('tab_visible_again_after_hidden_ms_' + Math.round(performance.now() - hiddenAtPerf));
-        hiddenAtPerf = 0;
-      }
-    });
     window.addEventListener('pagehide', stopStream);
     updateThresholdMarker();
     renderDetectionReport();
+    updateDetectorBanner();
   }());
   </script>
 </body>

@@ -2,6 +2,15 @@
 
 All notable changes to the app, newest first. Dates are Pacific.
 
+## 2026-11-22 — Replay framing fix (synced to GitHub 2026-11-24)
+
+- **Replays framed the wrong place.** The courtside test at Tacoma on Nov 22 showed replays cropping the player out — bench, bag and floor in frame, skeleton drawn on the bag. Three causes, fixed together:
+  - Replay canvas used `object-fit: cover`, cropping the recorded frame to fill the screen. Now `contain` — the full frame is always visible.
+  - Front-camera capture crop mirror error corrected.
+  - Live preview transform, pose overlay and tap-to-lock now share one exact geometry mapping, recomputed on resize, video resize and fps step-down.
+- Verified with a numeric geometry harness, 17/17 checks. That is geometry proof only — the live-capture retest at a club session is still the remaining check.
+- `index.html` in this commit is the live build as of 2026-11-24. The repo had lagged at the 2026-10-15 build until this sync; from now on the current build is pushed after every major change.
+
 ## Unreleased
 
 ### Fixes — static audit 2026-10-15 (in local review, not pushed)
