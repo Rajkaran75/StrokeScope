@@ -1,6 +1,6 @@
 # Applied AI Lab — Course (3-year weekly course for interns)
 
-**Status:** Lab 01 built and verified (Nov 30, 2026). Course outline below is a DRAFT for Raj's review — not yet agreed.
+**Status:** Lab 01 built and verified (Nov 30, 2026). Lab 02 built and verified (Dec 1, 2026). Course outline below is a DRAFT for Raj's review — not yet agreed.
 
 ## How to run the labs
 
@@ -16,8 +16,21 @@
 | Lab | Topic | Status |
 |-----|-------|--------|
 | [Lab 01 — Vectors](labs/lab-01-vectors.ipynb) | Vectors, the two operations, the four axioms, dimension & basis, scaling a photo point | Done & verified (22 cells, all code runs, self-check passes) |
-| Lab 02 — Matrices | One matrix shrinks/rotates/flips a photo; build the resize matrix `[[1/3, 0], [0, 1/3]]` from Post 2 | Next |
+| [Lab 02 — Matrices](labs/lab-02-matrices.ipynb) | Matrix as transformation, matrix × vector (columns), composition & order, identity & inverse, determinant as area scale, a neural-network layer | Done & verified (25 cells, all code runs, self-check passes) |
 | Lab 03 — Dot product & similarity | How AI measures "how alike" two things are | Planned |
+
+## Resources & spine
+
+The course is built on the best free published material, not from scratch. Full library (44 resources): the AI Course Resources page. The spine — the sources each lab is designed from:
+
+- **Mathematics for Machine Learning (MML Book)** — Year-1 maths spine: linear algebra, calculus, probability and optimisation in one notation. Free to read at https://mml-book.com — **link + assign, do not copy** (personal-use-only licence).
+- **An Introduction to Statistical Learning, Python edition (ISLP)** — Year-2 ML spine: concept → lab → applied exercises on real data, every chapter. Free at https://www.statlearning.com — **CC BY-NC-SA, openly reusable**.
+- **Dive into Deep Learning (D2L)** — deep-learning spine: every section is an executable Jupyter notebook. Free at https://d2l.smola.org — **CC BY-SA, openly reusable**.
+- **MIT OpenCourseWare 18.06 (Linear Algebra), 18.01 (Calculus), 18.05 (Probability & Statistics), 6.036 (Machine Learning)** — the test bank: real exams and problem sets with solutions, the only sources that publish them. Free at https://ocw.mit.edu — **CC BY-NC-SA**.
+- **Hefferon, *Linear Algebra*** — openly reusable exercises, with a worked answer to every exercise. Free at https://hefferon.net/linearalgebra/ — **GFDL / CC BY-SA**.
+- **Boyd & Vandenberghe, *VMLS* (Introduction to Applied Linear Algebra)** — applied framing, least-squares-first, with a Python companion. Free to read at https://www.stanford.edu/~boyd/vmls/ — **link + assign, do not copy** (free to read, not an open licence).
+
+Rule of thumb: "free to read" is not "free to reuse". Only the openly licensed sources (ISLP, D2L, MIT OCW, Hefferon) may be adapted into course material; the rest are linked and assigned, never copied.
 
 ## Lab format
 
