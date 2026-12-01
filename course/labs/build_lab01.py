@@ -35,7 +35,7 @@ md("""# Lab 01 — Vectors: The Building Block
 - Dimension and basis, using the colours red, green and blue.
 - A real transformation: shrinking a photo by scaling its points.
 
-**How this lab works (SANS style)**
+**How this lab works**
 - Read the short context first, then run the code.
 - Cells marked **✏️ Exercise** are yours to fill in — replace the `...` with your code.
 - Run the **Self-check** cell at the end: it tells you if your answers are right.

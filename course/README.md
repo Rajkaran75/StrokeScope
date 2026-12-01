@@ -19,7 +19,7 @@
 | Lab 02 — Matrices | One matrix shrinks/rotates/flips a photo; build the resize matrix `[[1/3, 0], [0, 1/3]]` from Post 2 | Next |
 | Lab 03 — Dot product & similarity | How AI measures "how alike" two things are | Planned |
 
-## Lab format (modelled on SANS labs)
+## Lab format
 
 Each lab follows the same shape:
 1. **Context first** — why this matters, before any definition.
