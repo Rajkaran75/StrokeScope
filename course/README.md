@@ -1,6 +1,6 @@
 # Applied AI Lab — Course (3-year weekly course for interns)
 
-**Status:** Lab 01 built and verified (Nov 30, 2026). Lab 02 built and verified (Dec 1, 2026). Course outline below is a DRAFT for Raj's review — not yet agreed.
+**Status:** Lab 01 built and verified (Nov 30, 2026). Lab 02 built and verified (Dec 1, 2026). Lab 03 built and verified (Dec 1, 2026). Course outline below is a DRAFT for Raj's review — not yet agreed.
 
 ## How to run the labs
 
@@ -17,7 +17,8 @@
 |-----|-------|--------|
 | [Lab 01 — Vectors](labs/lab-01-vectors.ipynb) | Vectors, the two operations, the four axioms, dimension & basis, scaling a photo point | Done & verified (22 cells, all code runs, self-check passes) |
 | [Lab 02 — Matrices](labs/lab-02-matrices.ipynb) | Matrix as transformation, matrix × vector (columns), composition & order, identity & inverse, determinant as area scale, a neural-network layer | Done & verified (25 cells, all code runs, self-check passes) |
-| Lab 03 — Dot product & similarity | How AI measures "how alike" two things are | Planned |
+| [Lab 03 — Dot product & similarity](labs/lab-03-dot-product.ipynb) | Dot product, norm & unit vectors, cosine similarity & the brightness trap, projection, dot products inside a neural-network layer & StrokeScope tracking | Done & verified (27 cells, all code runs, self-check passes) |
+| Lab 04 — Eigenvalues & eigenvectors | Which directions a matrix leaves alone | Planned |
 
 ## Resources & spine
 
