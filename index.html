@@ -532,6 +532,95 @@
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after { scroll-behavior:auto !important; transition-duration:0s !important; }
     }
+
+    /* ---- Review video player (separate capability, added 2026-12-07) ----
+       Loads a recorded video file from the device and plays it with its
+       own player: seconds-per-frame slow mode, A–B replay loop,
+       auto-hiding overlay controls, hold-and-drag scrub bar. Works
+       without the camera. Deliberately separate from live capture and
+       the live replay desk — it shares no state with them and never
+       calls capture, pose, detection, or fps-guard code. */
+    .mode-tabs { display: flex; gap: 8px; margin: 0 0 14px; }
+    .mode-tab {
+      flex: 1; min-height: 48px;
+      border: 1px solid var(--line); border-radius: 999px;
+      background: var(--surface); color: var(--ink);
+      font-weight: 800; cursor: pointer;
+    }
+    .mode-tab.active { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+    body.mode-review #liveStage, body.mode-review .side, body.mode-review #statusLine { display: none; }
+    body.mode-review .workspace { grid-template-columns: 1fr; }
+    #reviewStage[hidden] { display: none; }
+    .review-topbar {
+      display: flex; flex-wrap: wrap; gap: 12px;
+      align-items: center; justify-content: space-between;
+      padding: 14px 16px; border-bottom: 1px solid var(--line);
+    }
+    .review-file { display: flex; gap: 10px; align-items: center; min-width: 0; }
+    .review-file-name {
+      color: var(--muted); font-size: 13px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+      max-width: 46vw;
+    }
+    .spf-group { display: flex; gap: 8px; align-items: center; }
+    .spf-group label { color: var(--muted); font-size: 13px; font-weight: 700; }
+    #reviewSpf {
+      width: 84px; min-height: 44px; padding: 0 10px;
+      border: 1px solid var(--line); border-radius: 9px;
+      background: var(--bg); color: var(--ink);
+      font-weight: 700; text-align: center;
+    }
+    #reviewSpfToggle.active { border-color: var(--signal); background: var(--signal); color: var(--signal-ink); }
+    .review-viewer {
+      position: relative; aspect-ratio: 16 / 9; overflow: hidden;
+      background: var(--video-bg); touch-action: manipulation;
+    }
+    #reviewVideo {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: contain; background: var(--video-bg);
+    }
+    .review-empty {
+      position: absolute; inset: 0; display: grid; place-items: center;
+      padding: 24px; color: #bac5bd; text-align: center; pointer-events: none;
+    }
+    .review-empty[hidden] { display: none; }
+    .review-empty p { margin: 0; line-height: 1.5; }
+    .review-controls {
+      position: absolute; left: 0; right: 0; bottom: 0; z-index: 5;
+      display: flex; gap: 10px; align-items: center;
+      padding: 12px 14px;
+      background: linear-gradient(transparent, rgba(5,8,6,.78));
+      transition: opacity .25s ease;
+    }
+    .review-viewer.controls-hidden .review-controls { opacity: 0; pointer-events: none; }
+    .rv-play {
+      display: inline-flex; align-items: center; gap: 7px;
+      min-height: 44px; padding: 0 16px; flex: none;
+      border: 0; border-radius: 10px;
+      background: rgba(255,255,255,.92); color: #111713;
+      font-weight: 800; cursor: pointer;
+    }
+    .rv-play:disabled { opacity: .45; cursor: not-allowed; }
+    .rv-play svg { width: 20px; height: 20px; }
+    #reviewTimeline {
+      flex: 1; min-width: 0; min-height: 44px;
+      accent-color: var(--signal); touch-action: pan-y; cursor: pointer;
+    }
+    #reviewTimeline:disabled { opacity: .45; }
+    .review-time {
+      color: #fff; font-size: 13px; font-weight: 700;
+      font-variant-numeric: tabular-nums; white-space: nowrap;
+      text-shadow: 0 1px 4px rgba(0,0,0,.6);
+    }
+    .review-bottombar { padding: 14px 16px 16px; display: grid; gap: 10px; }
+    .ab-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .ab-row .secondary { min-height: 44px; }
+    .review-loop-label, .review-frame-label {
+      color: var(--muted); font-size: 13px; font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .review-status { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+    @media (max-width: 620px) { .review-file-name { max-width: 40vw; } }
   </style>
 </head>
 <body>
@@ -548,9 +637,14 @@
       </div>
     </section>
 
+    <div class="mode-tabs" role="tablist" aria-label="App mode">
+      <button class="mode-tab active" id="modeLive" role="tab" aria-selected="true">Live capture</button>
+      <button class="mode-tab" id="modeReview" role="tab" aria-selected="false">Review video</button>
+    </div>
+
     <section class="workspace">
       <div>
-        <section class="stage" aria-label="Camera and replay viewer">
+        <section class="stage" id="liveStage" aria-label="Camera and replay viewer">
           <div class="viewer" id="viewer">
             <video id="camera" muted playsinline aria-label="Live training camera"></video>
             <canvas id="replayCanvas" aria-label="Stroke replay"></canvas>
@@ -594,6 +688,52 @@
           </div>
           <div class="detector-banner off" id="detectorBanner" role="status"><strong>Auto-marking OFF</strong><span id="detectorBannerText">Start the camera to check detectors. What you see on screen is not auto-marking until this banner says ON.</span></div>
           <div class="fps-notice" id="fpsNotice" hidden role="status"></div>
+        </section>
+
+        <!-- Review video player — separate capability (added 2026-12-07).
+             Loads a recorded file from the device; no camera, no detection,
+             no live replay desk. Its own video element and controls. -->
+        <section class="stage" id="reviewStage" aria-label="Review a recorded video" hidden>
+          <div class="review-topbar">
+            <div class="review-file">
+              <button class="primary" id="reviewOpenBtn" type="button">Open video</button>
+              <input type="file" id="reviewFile" accept="video/*" hidden>
+              <span class="review-file-name" id="reviewFileName">No video loaded</span>
+            </div>
+            <div class="spf-group">
+              <label for="reviewSpf">Seconds per frame</label>
+              <input id="reviewSpf" type="number" min="0.1" max="10" step="0.1" value="2" inputmode="decimal" aria-label="Seconds per frame">
+              <button class="secondary" id="reviewSpfToggle" aria-pressed="false">Slow frames: off</button>
+            </div>
+          </div>
+          <div class="review-viewer" id="reviewViewer">
+            <video id="reviewVideo" playsinline preload="metadata" aria-label="Recorded game video"></video>
+            <div class="review-empty" id="reviewEmpty">
+              <p>Open a recorded game video from your device.<br>Everything stays on this device — nothing uploads.</p>
+            </div>
+            <div class="review-controls" id="reviewControls">
+              <button class="rv-play" id="reviewPlayPause" disabled aria-label="Play or pause review video">
+                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path id="reviewPlayIcon" d="M8 5v14l11-7z"/></svg>
+                <span id="reviewPlayText">Play</span>
+              </button>
+              <input id="reviewTimeline" type="range" min="0" max="1000" value="0" step="1" disabled aria-label="Review position — hold and drag to scrub">
+              <span class="review-time" id="reviewTimeLabel">0:00.0 / 0:00.0</span>
+            </div>
+          </div>
+          <div class="review-bottombar">
+            <div class="ab-row">
+              <button class="secondary" id="reviewSetA" disabled>Set A</button>
+              <button class="secondary" id="reviewSetB" disabled>Set B</button>
+              <button class="secondary" id="reviewClearLoop" disabled>Clear loop</button>
+              <span class="review-loop-label" id="reviewLoopLabel">Loop: off</span>
+            </div>
+            <div class="ab-row">
+              <button class="secondary" id="reviewStepBack" disabled aria-label="Step back one frame">‹ 1 frame</button>
+              <button class="secondary" id="reviewStepFwd" disabled aria-label="Step forward one frame">1 frame ›</button>
+              <span class="review-frame-label" id="reviewFrameLabel">Frame — · — fps</span>
+            </div>
+            <p class="review-status" id="reviewStatus" role="status">Open a recorded game video from your device to review it frame by frame.</p>
+          </div>
         </section>
         <p class="status-line" id="statusLine" role="status">Camera is off.</p>
       </div>
@@ -2454,6 +2594,397 @@
       }
     }
 
+    /* =====================================================================
+       Review video player — separate capability (added 2026-12-07)
+       ---------------------------------------------------------------------
+       Loads a recorded video file from the device and plays it with its
+       own player: seconds-per-frame slow mode, A–B replay loop,
+       auto-hiding overlay controls, hold-and-drag scrub bar. Works
+       without the camera.
+       Deliberately separate from live capture and the live replay desk:
+       it shares no state with them (no replayFrames, no replaySpeed, no
+       contactLoop) and never calls capture, pose, detection, or
+       fps-guard code. The only touchpoints with the live app are:
+       entering Review mode stops the stream via the existing stopStream()
+       / stopReplay() (no live code modified), and the Space key is
+       guarded in review mode so it cannot mark a phantom shot.
+       The top bar (Open video + seconds-per-frame) stays visible: it
+       sits above the video frame and never covers the picture. Only the
+       overlay controls inside the viewer auto-hide.
+       ===================================================================== */
+
+    var rvEls = {
+      modeLive: document.getElementById('modeLive'), modeReview: document.getElementById('modeReview'),
+      liveStage: document.getElementById('liveStage'), reviewStage: document.getElementById('reviewStage'),
+      openBtn: document.getElementById('reviewOpenBtn'), fileInput: document.getElementById('reviewFile'),
+      fileName: document.getElementById('reviewFileName'), spfInput: document.getElementById('reviewSpf'),
+      spfToggle: document.getElementById('reviewSpfToggle'), viewer: document.getElementById('reviewViewer'),
+      video: document.getElementById('reviewVideo'), empty: document.getElementById('reviewEmpty'),
+      controls: document.getElementById('reviewControls'), playPause: document.getElementById('reviewPlayPause'),
+      playIcon: document.getElementById('reviewPlayIcon'), playText: document.getElementById('reviewPlayText'),
+      timeline: document.getElementById('reviewTimeline'), timeLabel: document.getElementById('reviewTimeLabel'),
+      setA: document.getElementById('reviewSetA'), setB: document.getElementById('reviewSetB'),
+      clearLoop: document.getElementById('reviewClearLoop'), loopLabel: document.getElementById('reviewLoopLabel'),
+      stepBack: document.getElementById('reviewStepBack'), stepFwd: document.getElementById('reviewStepFwd'),
+      frameLabel: document.getElementById('reviewFrameLabel'), status: document.getElementById('reviewStatus')
+    };
+
+    var reviewModeActive = false;
+    var rvObjectUrl = null;
+    var rvLoaded = false;
+    var rvFps = 60;              // detected on load via requestVideoFrameCallback; fallback 60
+    var rvPlaying = false;       // any playback in progress (normal or slow)
+    var rvSlow = false;          // seconds-per-frame mode on
+    var rvSpf = 2;               // seconds held per frame
+    var rvHoldTimer = null;
+    var rvLoopA = null;          // seconds (frame-quantized) or null
+    var rvLoopB = null;
+    var rvDragging = false;
+    var rvDragWasPlaying = false;
+    var rvHideTimer = null;
+    var rvRafId = 0;
+    var RV_HIDE_MS = 2500;       // controls fade away this long after last touch, while playing
+
+    // Pure frame math (no DOM) — see the node harness in the sync notes.
+    function rvFrameDuration() { return 1 / rvFps; }
+    function rvQuantize(t) { return Math.round(t * rvFps) / rvFps; }
+    function rvFrameIndex(t) { return Math.round(t * rvFps); }
+    // Next frame time from t. Wraps to loop A when the next frame passes loop B.
+    function rvNextFrameTime(t) {
+      var next = rvQuantize(t + rvFrameDuration());
+      if (rvLoopA !== null && rvLoopB !== null && next > rvLoopB) return rvLoopA;
+      return next;
+    }
+    function rvFmtTime(s) {
+      if (!isFinite(s) || s < 0) s = 0;
+      var m = Math.floor(s / 60);
+      var sec = s - m * 60;
+      return m + ':' + (sec < 10 ? '0' : '') + sec.toFixed(1);
+    }
+
+    function rvSetStatus(msg) { rvEls.status.textContent = msg; }
+
+    function rvUpdateTimeLabels() {
+      var v = rvEls.video;
+      var dur = isFinite(v.duration) ? v.duration : 0;
+      rvEls.timeLabel.textContent = rvFmtTime(v.currentTime) + ' / ' + rvFmtTime(dur);
+      if (dur > 0) {
+        if (!rvDragging) rvEls.timeline.value = Math.round((v.currentTime / dur) * 1000);
+        rvEls.frameLabel.textContent = 'Frame ' + rvFrameIndex(v.currentTime) + ' · ' + rvFps + ' fps';
+      } else {
+        rvEls.frameLabel.textContent = 'Frame — · ' + rvFps + ' fps';
+      }
+    }
+
+    function rvUpdatePlayUi() {
+      rvEls.playIcon.setAttribute('d', rvPlaying ? 'M7 5h4v14H7zm6 0h4v14h-4z' : 'M8 5v14l11-7z');
+      rvEls.playText.textContent = rvPlaying ? 'Pause' : 'Play';
+    }
+
+    function rvShowControls() {
+      rvEls.viewer.classList.remove('controls-hidden');
+      rvArmHideTimer();
+    }
+    function rvArmHideTimer() {
+      clearTimeout(rvHideTimer); rvHideTimer = null;
+      if (!rvPlaying || rvDragging) return;
+      rvHideTimer = setTimeout(function () { rvEls.viewer.classList.add('controls-hidden'); }, RV_HIDE_MS);
+    }
+
+    function rvClearHoldTimer() { if (rvHoldTimer) { clearTimeout(rvHoldTimer); rvHoldTimer = null; } }
+
+    function rvAdvanceSlowFrame() {
+      rvClearHoldTimer();
+      if (!rvPlaying || !rvSlow || !rvLoaded) return;
+      var v = rvEls.video;
+      var next = rvNextFrameTime(v.currentTime);
+      if (next >= v.duration) { rvPauseAll(); rvSetStatus('End of video.'); return; }
+      v.currentTime = next;
+      rvScheduleHold();
+    }
+    function rvScheduleHold() {
+      rvClearHoldTimer();
+      if (!rvPlaying || !rvSlow) return;
+      rvHoldTimer = setTimeout(rvAdvanceSlowFrame, Math.round(rvSpf * 1000));
+    }
+
+    function rvTick() {
+      cancelAnimationFrame(rvRafId); rvRafId = 0;
+      if (!rvPlaying || rvSlow || rvDragging) return;
+      var v = rvEls.video;
+      if (rvLoopA !== null && rvLoopB !== null && v.currentTime >= rvLoopB) v.currentTime = rvLoopA;
+      rvUpdateTimeLabels();
+      rvRafId = requestAnimationFrame(rvTick);
+    }
+
+    function rvPlay() {
+      if (!rvLoaded) return;
+      var v = rvEls.video;
+      if (rvSlow) {
+        v.pause();
+        // Slow mode starts from wherever the playhead is, on a frame boundary.
+        v.currentTime = rvQuantize(v.currentTime);
+        rvPlaying = true;
+        rvUpdatePlayUi();
+        rvUpdateTimeLabels();
+        rvShowControls();
+        rvScheduleHold();
+        rvSetStatus('Slow frames · 1 frame every ' + rvSpf + ' s' + (rvLoopA !== null ? ' · looping A → B' : '') + '.');
+      } else {
+        var p = v.play();
+        if (p && p.catch) p.catch(function (err) {
+          rvPlaying = false; rvUpdatePlayUi();
+          if (err && err.name === 'NotAllowedError') rvSetStatus('Playback was blocked — tap Play again to start.');
+        });
+        rvPlaying = true;
+        rvUpdatePlayUi();
+        rvShowControls();
+        rvTick();
+        rvSetStatus(rvLoopA !== null ? 'Playing · looping A → B.' : 'Playing.');
+      }
+    }
+    function rvPauseAll() {
+      rvClearHoldTimer();
+      cancelAnimationFrame(rvRafId); rvRafId = 0;
+      if (rvEls.video) rvEls.video.pause();
+      rvPlaying = false;
+      rvUpdatePlayUi();
+      rvEls.viewer.classList.remove('controls-hidden'); // paused: controls stay visible
+    }
+    function rvTogglePlay() { if (!rvLoaded) return; if (rvPlaying) rvPauseAll(); else rvPlay(); }
+
+    function rvReadSpf() {
+      var n = parseFloat(rvEls.spfInput.value);
+      if (!isFinite(n) || n < 0.1) n = 0.1;
+      if (n > 10) n = 10;
+      rvSpf = n;
+      rvEls.spfInput.value = String(n);
+      if (rvSlow && rvPlaying) rvScheduleHold(); // next hold uses the new value
+    }
+    function rvSetSlow(on) {
+      rvReadSpf();
+      rvSlow = on;
+      rvEls.spfToggle.classList.toggle('active', on);
+      rvEls.spfToggle.setAttribute('aria-pressed', String(on));
+      rvEls.spfToggle.textContent = on ? 'Slow frames: on' : 'Slow frames: off';
+      if (!rvLoaded) return;
+      if (rvPlaying) { rvPauseAll(); rvPlay(); } // switch modes live, from the current frame
+      else rvSetStatus(on ? 'Slow frames on · 1 frame every ' + rvSpf + ' s — press Play to start from here.' : 'Slow frames off.');
+    }
+
+    function rvUpdateLoopLabel() {
+      if (rvLoopA === null || rvLoopB === null) {
+        rvEls.loopLabel.textContent = 'Loop: off';
+        rvEls.setA.classList.remove('active'); rvEls.setB.classList.remove('active');
+        return;
+      }
+      rvEls.loopLabel.textContent = 'Loop A ' + rvFmtTime(rvLoopA) + ' → B ' + rvFmtTime(rvLoopB);
+      rvEls.setA.classList.add('active'); rvEls.setB.classList.add('active');
+    }
+    function rvSetA() {
+      if (!rvLoaded) return;
+      var t = rvQuantize(rvEls.video.currentTime);
+      if (rvLoopB !== null && t >= rvLoopB) { rvSetStatus('A must be earlier than B — move earlier in the video and try again, or clear the loop.'); return; }
+      rvLoopA = t;
+      rvUpdateLoopLabel();
+      rvSetStatus('Loop A set at ' + rvFmtTime(t) + (rvLoopB !== null ? ' — loop active.' : ' — now set B.'));
+    }
+    function rvSetB() {
+      if (!rvLoaded) return;
+      var t = rvQuantize(rvEls.video.currentTime);
+      if (rvLoopA === null) { rvSetStatus('Set A first, then B.'); return; }
+      if (t <= rvLoopA) { rvSetStatus('B must be after A — move further into the video and try again.'); return; }
+      rvLoopB = t;
+      rvUpdateLoopLabel();
+      rvSetStatus('Loop active · A ' + rvFmtTime(rvLoopA) + ' → B ' + rvFmtTime(rvLoopB) + ' — it will repeat until you clear it.');
+    }
+    function rvClearLoop(silent) {
+      rvLoopA = null; rvLoopB = null;
+      rvUpdateLoopLabel();
+      if (!silent) rvSetStatus('Loop cleared.');
+    }
+
+    function rvStepFrame(direction) {
+      if (!rvLoaded) return;
+      rvPauseAll();
+      var v = rvEls.video;
+      var next = rvQuantize(v.currentTime) + direction * rvFrameDuration();
+      if (rvLoopA !== null && rvLoopB !== null) {
+        if (next > rvLoopB) next = rvLoopA;
+        if (next < rvLoopA) next = rvLoopB;
+      }
+      next = Math.max(0, Math.min(v.duration - rvFrameDuration() / 2, next));
+      v.currentTime = next;
+      rvUpdateTimeLabels();
+    }
+
+    // Hold-and-drag scrub: press and hold the bar to scrub; the video shows
+    // the frame at that position while held, and playback resumes from there
+    // on release. Holding counts as interaction — auto-hide stays off.
+    function rvScrubTo(value) {
+      var v = rvEls.video;
+      if (!rvLoaded || !isFinite(v.duration) || v.duration <= 0) return;
+      v.currentTime = (value / 1000) * v.duration;
+      rvUpdateTimeLabels();
+    }
+    function rvEndDrag() {
+      if (!rvDragging) return;
+      rvDragging = false;
+      if (rvDragWasPlaying) rvPlay(); // resumes slow or normal mode from the new spot
+    }
+
+    function rvRevokeUrl() { if (rvObjectUrl) { URL.revokeObjectURL(rvObjectUrl); rvObjectUrl = null; } }
+
+    function rvOnFileChosen() {
+      var file = rvEls.fileInput.files && rvEls.fileInput.files[0];
+      if (!file) return;
+      rvPauseAll();
+      rvClearLoop(true);
+      rvRevokeUrl();
+      rvObjectUrl = URL.createObjectURL(file);
+      var v = rvEls.video;
+      v.src = rvObjectUrl;
+      v.load();
+      rvEls.fileName.textContent = file.name;
+      rvEls.empty.hidden = true;
+      rvSetStatus('Loading ' + file.name + '…');
+    }
+
+    function rvOnLoadedMetadata() {
+      rvLoaded = true;
+      rvEls.playPause.disabled = false;
+      rvEls.timeline.disabled = false;
+      rvEls.setA.disabled = false;
+      rvEls.setB.disabled = false;
+      rvEls.clearLoop.disabled = false;
+      rvEls.stepBack.disabled = false;
+      rvEls.stepFwd.disabled = false;
+      rvEls.timeline.value = 0;
+      rvUpdateTimeLabels();
+      rvDetectFps();
+      rvSetStatus('Loaded · ' + rvFmtTime(rvEls.video.duration) + ' — detecting frame rate…');
+    }
+
+    // Frame-rate probe: play muted briefly and watch presented frames via
+    // requestVideoFrameCallback, then pause and return to the start.
+    // The rate comes from the SMALLEST gap between consecutive presented
+    // frames' mediaTime — a slow decoder drops frames, so the average
+    // presented rate understates the true rate, but the smallest gap is
+    // the true frame duration whenever two consecutive frames get
+    // through (and on a capable device they all do). Falls back to
+    // 60 fps when the API is missing or the probe stalls.
+    function rvDetectFps() {
+      var v = rvEls.video;
+      var done = false;
+      function finish(fps) {
+        if (done) return; done = true;
+        if (fps && isFinite(fps) && fps > 5 && fps <= 240) rvFps = Math.round(fps);
+        v.pause();
+        v.currentTime = 0;
+        v.muted = false;
+        rvUpdateTimeLabels();
+        rvSetStatus('Loaded · ' + rvFmtTime(v.duration) + ' · ' + rvFps + ' fps detected — frame step is 1/' + rvFps + ' s.');
+      }
+      if (!('requestVideoFrameCallback' in v)) { finish(60); return; }
+      var samples = [];
+      function tick(now, metadata) {
+        if (done) return;
+        samples.push(metadata.mediaTime);
+        if (samples.length >= 24) {
+          var min = Infinity;
+          for (var i = 1; i < samples.length; i++) {
+            var d = samples[i] - samples[i - 1];
+            if (d > 0.002 && d < min) min = d;
+          }
+          finish(min === Infinity ? 60 : 1 / min);
+          return;
+        }
+        v.requestVideoFrameCallback(tick);
+      }
+      v.muted = true;
+      var p = v.play();
+      if (p && p.catch) p.catch(function () { finish(60); });
+      v.requestVideoFrameCallback(tick);
+      setTimeout(function () { finish(60); }, 3000);
+    }
+
+    function enterReviewMode() {
+      if (reviewModeActive) return;
+      reviewModeActive = true;
+      stopReplay();
+      stopStream(); // existing live teardown; camera restarts from Start camera on return
+      rvEls.liveStage.hidden = true;
+      rvEls.reviewStage.hidden = false;
+      document.body.classList.add('mode-review');
+      rvEls.modeLive.classList.remove('active'); rvEls.modeLive.setAttribute('aria-selected', 'false');
+      rvEls.modeReview.classList.add('active'); rvEls.modeReview.setAttribute('aria-selected', 'true');
+      rvSetStatus(rvLoaded ? 'Reviewing ' + rvEls.fileName.textContent + ' — tap the video to show or hide controls.' : 'Open a recorded game video from your device to review it frame by frame.');
+    }
+    function exitReviewMode() {
+      if (!reviewModeActive) return;
+      reviewModeActive = false;
+      rvPauseAll();
+      rvEls.reviewStage.hidden = true;
+      rvEls.liveStage.hidden = false;
+      document.body.classList.remove('mode-review');
+      rvEls.modeReview.classList.remove('active'); rvEls.modeReview.setAttribute('aria-selected', 'false');
+      rvEls.modeLive.classList.add('active'); rvEls.modeLive.setAttribute('aria-selected', 'true');
+      if (!stream) els.emptyState.hidden = false; // camera is off: show Start camera again
+      setStatus(stream ? 'Live · manual marking ready; synchronized auto detection is watching quietly.' : 'Camera is off.');
+    }
+
+    // Review wiring — all new; no live listener is touched.
+    rvEls.modeLive.addEventListener('click', exitReviewMode);
+    rvEls.modeReview.addEventListener('click', enterReviewMode);
+    rvEls.openBtn.addEventListener('click', function () { rvEls.fileInput.click(); });
+    rvEls.fileInput.addEventListener('change', rvOnFileChosen);
+    rvEls.spfToggle.addEventListener('click', function () { rvSetSlow(!rvSlow); });
+    rvEls.spfInput.addEventListener('change', rvReadSpf);
+    rvEls.playPause.addEventListener('click', rvTogglePlay);
+    rvEls.setA.addEventListener('click', rvSetA);
+    rvEls.setB.addEventListener('click', rvSetB);
+    rvEls.clearLoop.addEventListener('click', function () { rvClearLoop(false); });
+    rvEls.stepBack.addEventListener('click', function () { rvStepFrame(-1); });
+    rvEls.stepFwd.addEventListener('click', function () { rvStepFrame(1); });
+    rvEls.timeline.addEventListener('pointerdown', function () {
+      if (!rvLoaded) return;
+      rvDragging = true;
+      rvDragWasPlaying = rvPlaying;
+      rvPauseAll(); // pauses video + hold timer; controls stay visible (paused)
+      rvEls.viewer.classList.remove('controls-hidden');
+    });
+    rvEls.timeline.addEventListener('input', function () { rvScrubTo(Number(rvEls.timeline.value)); });
+    rvEls.timeline.addEventListener('pointerup', rvEndDrag);
+    rvEls.timeline.addEventListener('pointercancel', rvEndDrag);
+    rvEls.timeline.addEventListener('change', rvEndDrag);
+    rvEls.video.addEventListener('loadedmetadata', rvOnLoadedMetadata);
+    rvEls.video.addEventListener('timeupdate', function () { if (!rvDragging) rvUpdateTimeLabels(); });
+    rvEls.video.addEventListener('seeked', function () { rvUpdateTimeLabels(); });
+    rvEls.video.addEventListener('ended', function () {
+      if (rvLoopA !== null && rvLoopB !== null) {
+        rvEls.video.currentTime = rvLoopA;
+        if (rvPlaying) rvPlay();
+      } else if (!rvSlow) {
+        rvPauseAll();
+        rvSetStatus('End of video.');
+      }
+    });
+    rvEls.video.addEventListener('error', function () {
+      rvPauseAll();
+      rvSetStatus('Could not play this file — try another recording (MP4/MOV from the iPhone).');
+    });
+    rvEls.viewer.addEventListener('pointermove', function () {
+      if (rvPlaying && !rvDragging) rvShowControls();
+    });
+    rvEls.viewer.addEventListener('click', function () {
+      if (!rvLoaded) return;
+      if (rvEls.viewer.classList.contains('controls-hidden')) rvShowControls();
+      else if (rvPlaying) rvEls.viewer.classList.add('controls-hidden');
+    });
+    rvEls.controls.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
+    rvEls.controls.addEventListener('click', function (e) { e.stopPropagation(); });
+    rvReadSpf(); // normalize the default 2 s
+
     els.trackPlayer.addEventListener('click', function () { if (poseFlagMode) exitFlagMode(); else enterFlagMode(); updatePoseUi(); });
     els.poseDetect.addEventListener('change', function () {
       logSettings('pose_detector_changed');
@@ -2494,6 +3025,18 @@
       });
     });
     document.addEventListener('keydown', function (event) {
+      // Review mode owns its own keys (added 2026-12-07): Space toggles the
+      // review player and arrows step review frames. Live marking is
+      // unreachable here, so a Space in review cannot mark a phantom shot.
+      if (reviewModeActive) {
+        if (event.code === 'Space' && event.target.tagName !== 'INPUT' && event.target.tagName !== 'SELECT' && event.target.tagName !== 'BUTTON') {
+          event.preventDefault(); rvTogglePlay();
+        }
+        if ((event.code === 'ArrowLeft' || event.code === 'ArrowRight') && event.target.tagName !== 'INPUT' && event.target.tagName !== 'SELECT' && event.target.tagName !== 'TEXTAREA' && event.target.tagName !== 'BUTTON') {
+          event.preventDefault(); rvStepFrame(event.code === 'ArrowLeft' ? -1 : 1);
+        }
+        return;
+      }
       if (event.code === 'Space' && event.target.tagName !== 'INPUT' && event.target.tagName !== 'SELECT' && event.target.tagName !== 'BUTTON') {
         event.preventDefault(); markManual();
       }
