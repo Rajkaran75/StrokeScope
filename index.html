@@ -719,7 +719,7 @@
 </head>
 <body>
   <main class="app">
-    <section class="intro" aria-labelledby="page-title">
+    <section class="intro" id="introSection" aria-labelledby="page-title">
       <div>
         <h1 id="page-title">Mark the shot.<br>Replay the moment.</h1>
         <p>A courtside replay tool built for noisy training halls. Pose-gated detection now watches the tracked player&rsquo;s arm as the primary judge — sound and motion back it up, and the manual tap always overrides.</p>
@@ -840,7 +840,7 @@
           </div>
           <div class="replay-choices">
             <button class="choice" id="lastOne" disabled><strong>Last shot</strong><span>Newest clip only</span></button>
-            <button class="choice" id="lastFour" disabled><strong>Last 4</strong><span>Strokes back-to-back</span></button>
+            <button class="choice" id="lastFour" disabled><strong>Last 4</strong><span>One shot at a time</span></button>
           </div>
           <span class="speed-label">Playback speed</span>
           <div class="speed-row" role="group" aria-label="Playback speed">
@@ -953,6 +953,8 @@
         <span class="fs-time" id="fsTimeLabel">0:00</span>
       </div>
       <div class="fs-row">
+        <button class="fs-btn" id="fsPrevShot" type="button" aria-label="Previous shot">‹ Prev shot</button>
+        <button class="fs-btn" id="fsNextShot" type="button" aria-label="Next shot">Next shot ›</button>
         <button class="fs-btn" id="fsRestart" type="button">↺ Restart</button>
         <button class="fs-btn" id="fsStepBack" type="button" aria-label="Step back one frame">‹ 1 frame</button>
         <button class="fs-btn" id="fsStepFwd" type="button" aria-label="Step forward one frame">1 frame ›</button>
@@ -1011,7 +1013,8 @@
       fsTimeline: document.getElementById('fsTimeline'), fsPlayPause: document.getElementById('fsPlayPause'),
       fsPlayIcon: document.getElementById('fsPlayIcon'), fsPlayText: document.getElementById('fsPlayText'),
       fsRestart: document.getElementById('fsRestart'), fsStepBack: document.getElementById('fsStepBack'),
-      fsStepFwd: document.getElementById('fsStepFwd'), fsLoopContact: document.getElementById('fsLoopContact')
+      fsStepFwd: document.getElementById('fsStepFwd'), fsLoopContact: document.getElementById('fsLoopContact'),
+      fsPrevShot: document.getElementById('fsPrevShot'), fsNextShot: document.getElementById('fsNextShot')
     };
 
     var stream = null;
@@ -1048,6 +1051,7 @@
     var calibrationSamples = [];
     var replayFrames = [];
     var replaySegments = [];
+    var replaySegmentIndex = 0; // one shot at a time: current segment, never auto-advances
     var replayIndex = 0;
     var replaySpeed = 0.5;
     var replayPlaying = false;
@@ -1058,6 +1062,8 @@
     var REPLAY_CHROME_HIDE_MS = 2500;
     var replayChromeTimer = null;
     var toastTimer = null;
+    var toastQueue = [];
+    var toastShowing = false;
     var sessionStartEpoch = null;
     var sessionStartPerf = 0;
     var sessionId = '';
@@ -1085,6 +1091,11 @@
     var poseLastSeenAt = 0;
     var poseVisibleSince = 0;
     var poseVisibleCentroid = null;
+    // Marking guard / framing (2026-12-12): auto-marks only fire for a locked
+    // player who is big enough in frame; manual marks always work.
+    var MIN_PLAYER_HEIGHT_FRAC = 0.25;   // tunable: tracked-player bbox height / frame height
+    var playerHeightFrac = 0;            // EMA of tracked player bbox height fraction
+    var playerHeightSeenAt = 0;
     var recentTapAudioLevels = []; // peak audio level measured at each manual tap (for honest threshold check)
     var lastBannerUpdateAt = 0;
     // Auto-follow framing — smoothed digital crop on the tracked skeleton
@@ -1640,6 +1651,26 @@
       return s[Math.floor(s.length / 2)];
     }
 
+    function playerBboxHeightFrac(lm) {
+      var minY = Infinity, maxY = -Infinity, n = 0;
+      for (var i = 0; i < lm.length; i++) {
+        var p = lm[i];
+        if (!p || typeof p.y !== 'number') continue;
+        if (p.visibility != null && p.visibility < 0.5) continue;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+        n += 1;
+      }
+      return n >= 4 ? Math.max(0, maxY - minY) : 0;
+    }
+
+    // 'good' | 'too-small' | 'no-lock' — drives the marking guard + banner.
+    function framingState() {
+      if (!trackedAnchor) return 'no-lock';
+      if (playerHeightFrac > 0 && playerHeightFrac < MIN_PLAYER_HEIGHT_FRAC) return 'too-small';
+      return 'good';
+    }
+
     function updateDetectorBanner() {
       if (!els.detectorBanner) return;
       var banner = els.detectorBanner;
@@ -1659,6 +1690,12 @@
       // Pose is the primary path. Audio+motion is the backup path.
       var poseArmed = poseOn && !!trackedAnchor;
       var backupReady = els.audioDetect.checked && els.motionDetect.checked && !audioTooHigh;
+      if (poseArmed && framingState() === 'too-small') {
+        banner.className = 'detector-banner warn'; banner.hidden = false;
+        if (strong) strong.textContent = 'Player too small — auto-marking paused';
+        textEl.textContent = 'Player is locked but fills only ~' + Math.round(playerHeightFrac * 100) + '% of frame height (need ~' + Math.round(MIN_PLAYER_HEIGHT_FRAC * 100) + '%+). Move the phone closer or zoom so the player is bigger — auto-marks are held until then so junk clips are not pinned. Manual MARK SHOT still works.';
+        return;
+      }
       if (poseArmed) {
         banner.className = 'detector-banner on'; banner.hidden = false;
         if (strong) strong.textContent = 'Auto-marking ON · pose';
@@ -1668,7 +1705,7 @@
       }
       if (poseOn && poseSeeing && !trackedAnchor) {
         banner.className = 'detector-banner warn'; banner.hidden = false;
-        if (strong) strong.textContent = 'Pose seen · NOT marking yet';
+        if (strong) strong.textContent = 'No player locked — tap player';
         textEl.textContent = 'A skeleton is visible (grey arm) but no player is locked, so the detector is ignoring it. Keep the player in frame ~1s for auto-lock, or tap Track player then tap the player. Follow framing alone does not mean tracking.';
         return;
       }
@@ -1682,7 +1719,7 @@
       }
       // Pose ready but no skeleton visible at all
       banner.className = 'detector-banner off'; banner.hidden = false;
-      if (strong) strong.textContent = 'Auto-marking OFF · no player';
+      if (strong) strong.textContent = 'No player locked — tap player';
       textEl.textContent = 'Pose is ready but sees no player yet, so nothing can be marked automatically. Step into the guide. ' + (audioTooHigh ? 'Also: audio hits ~' + hitMed.toFixed(1) + ' are below the bar ' + audioThr.toFixed(1) + ' — recalibrate.' : 'Audio bar is ' + audioThr.toFixed(1) + '.') + ' Manual marks always work.';
     }
 
@@ -1721,7 +1758,7 @@
       poseLandmarks = lm;
       drawPoseOverlay(lm);
       if (!lm) {
-        poseVisibleSince = 0; poseVisibleCentroid = null;
+        poseVisibleSince = 0; poseVisibleCentroid = null; playerHeightFrac = 0;
         if (trackedAnchor && now - poseLastSeenAt > FOLLOW_LOST_MS) easeFollowToFullFrame(now);
         if (now - lastBannerUpdateAt > 800) { lastBannerUpdateAt = now; updateDetectorBanner(); }
         return;
@@ -1768,6 +1805,14 @@
         trackedAnchor.y += (centroid.y - trackedAnchor.y) * 0.02;
       }
       poseLastSeenAt = now;
+      if (trackedAnchor) {
+        var hFrac = playerBboxHeightFrac(lm);
+        if (hFrac > 0) {
+          playerHeightFrac = playerHeightSeenAt ? playerHeightFrac * 0.7 + hFrac * 0.3 : hFrac;
+          playerHeightSeenAt = now;
+        }
+        if (now - lastBannerUpdateAt > 800) { lastBannerUpdateAt = now; updateDetectorBanner(); }
+      }
       // Follow framing follows ONLY a locked player. Before this fix it said
       // "following" with no tracked player, which read as proof of tracking.
       if (trackedAnchor) updateFollow(centroid, now);
@@ -1802,6 +1847,12 @@
       if (!trackedAnchor) return; // no flagged player yet — never auto-count
       if (peakVel >= POSE_WRIST_VEL_SPIKE && currentElbowSweep >= POSE_ELBOW_SWEEP_DEG) {
         if (now < poseCooldownUntil) { logPose(peakTime, peakVel, currentElbowSweep, wristConf, false, 'rejected_cooldown'); return; }
+        if (framingState() === 'too-small') {
+          poseCooldownUntil = now + POSE_COOLDOWN_MS;
+          logPose(peakTime, peakVel, currentElbowSweep, wristConf, false, 'rejected_guard_player_too_small');
+          poseSamples = [];
+          return;
+        }
         poseCooldownUntil = now + POSE_COOLDOWN_MS;
         var result = recordShotAt(peakTime, 'pose');
         logPose(peakTime, peakVel, currentElbowSweep, wristConf, !!(result && result.kept), result ? result.dedup : 'not_recorded');
@@ -2103,6 +2154,8 @@
       analyser = null;
       if (stream) stream.getTracks().forEach(function (track) { track.stop(); });
       stream = null;
+      var introEl2 = document.getElementById('introSection'); if (introEl2) introEl2.hidden = false;
+      playerHeightFrac = 0; playerHeightSeenAt = 0;
       els.camera.srcObject = null;
       els.meterFill.style.width = '0%';
       els.meterValue.textContent = 'Mic off';
@@ -2169,6 +2222,7 @@
         await populateAudioSources();
         els.camera.classList.toggle('environment', facingMode === 'environment');
         els.emptyState.hidden = true;
+        var introEl = document.getElementById('introSection'); if (introEl) introEl.hidden = true; // reclaim screen once live
         els.viewer.classList.add('live');
         els.markStroke.disabled = false;
         els.flagMoment.disabled = false;
@@ -2325,6 +2379,11 @@
         return;
       }
       autoCooldownUntil = time + 500;
+      var guard = framingState();
+      if (guard !== 'good') {
+        logAuto(contactTime, 'coincidence', audioEvent && audioEvent.level, motionEvent && motionEvent.score, false, guard === 'too-small' ? 'rejected_guard_player_too_small' : 'rejected_guard_no_player_locked');
+        return;
+      }
       var result = recordShotAt(contactTime, 'auto');
       logAuto(contactTime, 'coincidence', audioEvent && audioEvent.level, motionEvent && motionEvent.score, !!(result && result.kept), result ? result.dedup : 'not_recorded');
     }
@@ -2460,6 +2519,9 @@
       }
       if (bestEntry) { contactTime = bestEntry.time; contactMethod = 'snapped_audio_onset'; }
       var result = recordShotAt(contactTime, 'manual');
+      if (result.kept && framingState() !== 'good') {
+        showToast(framingState() === 'too-small' ? 'Player too small — clip may be unusable' : 'No player locked — clip may be unusable');
+      }
       sessionEvents.manualEvents.push([
         elapsedMs(tapTime), 'manual_mark', elapsedMs(contactTime), !!result.kept, result.dedup, contactMethod
       ]);
@@ -2557,10 +2619,25 @@
     }
 
     function showToast(message) {
-      clearTimeout(toastTimer);
+      // Queue sequentially so toasts never overlap/collide on screen.
+      if (toastQueue[toastQueue.length - 1] === message) return;
+      if (toastShowing && els.shotToast.textContent === message) return;
+      toastQueue.push(message);
+      if (toastQueue.length > 3) toastQueue.splice(0, toastQueue.length - 3);
+      if (!toastShowing) nextToast();
+    }
+
+    function nextToast() {
+      var message = toastQueue.shift();
+      if (message == null) { toastShowing = false; return; }
+      toastShowing = true;
       els.shotToast.textContent = message;
       els.shotToast.classList.add('show');
-      toastTimer = setTimeout(function () { els.shotToast.classList.remove('show'); }, 1200);
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(function () {
+        els.shotToast.classList.remove('show');
+        setTimeout(nextToast, 150);
+      }, 1200);
     }
 
     function updateShotControls() {
@@ -2687,29 +2764,54 @@
         segment.loopEnd = Math.min(replayFrames.length - 1, contactIdx + halfWin);
         replaySegments.push(segment);
       });
-      replayIndex = 0;
+      replaySegmentIndex = 0; // LAST 4 opens at first of the four; LAST 1 is the latest
+      replayIndex = replaySegments.length ? replaySegments[0].start : 0;
       els.lastOne.classList.toggle('active', amount === 1);
       els.lastFour.classList.toggle('active', amount !== 1);
       els.timeline.disabled = false;
-      els.timeline.max = Math.max(0, replayFrames.length - 1);
-      els.timeline.value = 0;
+      syncReplayTimeline();
       els.playPause.disabled = false;
       els.restart.disabled = false;
       els.stepBack.disabled = false;
       els.stepFwd.disabled = false;
       els.loopContact.disabled = false;
-      els.fsTimeline.max = Math.max(0, replayFrames.length - 1);
-      els.fsTimeline.value = 0;
       setReplayMode();
       drawReplayFrame();
       playReplay();
     }
 
     function currentSegment() {
-      for (var i = 0; i < replaySegments.length; i++) {
-        if (replayIndex >= replaySegments[i].start && replayIndex <= replaySegments[i].end) return replaySegments[i];
+      return replaySegments[replaySegmentIndex] || replaySegments[replaySegments.length - 1] || null;
+    }
+
+    // Timeline is within the current shot only (0 .. segment length-1).
+    function syncReplayTimeline() {
+      var segment = currentSegment();
+      var len = segment ? Math.max(0, segment.end - segment.start) : 0;
+      els.timeline.max = len;
+      els.fsTimeline.max = len;
+      var rel = segment ? Math.max(0, Math.min(len, replayIndex - segment.start)) : 0;
+      els.timeline.value = rel;
+      els.fsTimeline.value = rel;
+      if (els.fsPrevShot) els.fsPrevShot.disabled = replaySegmentIndex <= 0;
+      if (els.fsNextShot) els.fsNextShot.disabled = replaySegmentIndex >= replaySegments.length - 1;
+      if (segment) {
+        var label = 'Shot ' + segment.position + ' of ' + segment.total;
+        els.clipLabel.textContent = label;
+        els.fsClipLabel.textContent = label;
+        els.replayBadge.textContent = 'Replay · shot ' + segment.position + ' of ' + segment.total;
       }
-      return replaySegments[replaySegments.length - 1];
+    }
+
+    function goToShot(delta) {
+      if (!replaySegments.length) return;
+      var next = Math.max(0, Math.min(replaySegments.length - 1, replaySegmentIndex + delta));
+      if (next === replaySegmentIndex) return;
+      replaySegmentIndex = next;
+      replayIndex = replaySegments[next].start;
+      syncReplayTimeline();
+      drawReplayFrame();
+      playReplay();
     }
 
     async function drawReplayFrame() {
@@ -2725,16 +2827,15 @@
         ctx.fillStyle = '#050806'; ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
       } catch (err) {}
-      els.timeline.value = replayIndex;
-      els.fsTimeline.value = replayIndex;
       var segment = currentSegment();
+      syncReplayTimeline();
       if (segment) {
-        els.replayBadge.textContent = segment.total > 1 ? 'Replay · shot ' + segment.position + ' of ' + segment.total : 'Replay · latest shot';
-        var label = segment.total > 1 ? 'Shot ' + segment.position + ' of ' + segment.total : 'Latest shot';
+        var label = 'Shot ' + segment.position + ' of ' + segment.total;
+        els.replayBadge.textContent = 'Replay · shot ' + segment.position + ' of ' + segment.total;
         els.clipLabel.textContent = label;
         els.fsClipLabel.textContent = label;
       }
-      var seconds = replayIndex / effectiveFrameRate;
+      var seconds = (segment ? replayIndex - segment.start : replayIndex) / effectiveFrameRate;
       var timeText = '0:' + String(Math.floor(seconds)).padStart(2, '0');
       els.timeLabel.textContent = timeText;
       els.fsTimeLabel.textContent = timeText;
@@ -2742,7 +2843,8 @@
 
     function playReplay() {
       if (!replayFrames.length) return;
-      if (replayIndex >= replayFrames.length - 1) replayIndex = 0;
+      var segment = currentSegment();
+      if (segment && (replayIndex < segment.start || replayIndex >= segment.end)) replayIndex = segment.start;
       replayPlaying = true; iconPause(false); scheduleNextFrame();
       scheduleReplayChromeHide();
     }
@@ -2752,14 +2854,10 @@
       if (!replayPlaying) return;
       drawReplayFrame();
       replayTimer = setTimeout(function () {
-        var segment = contactLoop ? currentSegment() : null;
+        var segment = currentSegment();
         replayIndex += 1;
-        if (segment && replayIndex > segment.loopEnd) replayIndex = segment.loopStart;
-        if (replayIndex >= replayFrames.length) {
-          replayIndex = replayFrames.length - 1; drawReplayFrame(); replayPlaying = false; iconPause(true);
-          showReplayChrome(); // ended = paused: controls visible
-          return;
-        }
+        if (segment && contactLoop && replayIndex > segment.loopEnd) replayIndex = segment.loopStart;
+        else if (segment && replayIndex > segment.end) replayIndex = segment.start; // loop THIS shot; never auto-advance
         scheduleNextFrame();
       }, Math.round((1000 / effectiveFrameRate) / replaySpeed));
     }
@@ -2770,11 +2868,14 @@
       if (els.replayOverlay.classList.contains('open')) showReplayChrome();
     }
     function toggleReplay() { if (!replayFrames.length) return; if (replayPlaying) stopReplay(); else playReplay(); }
-    function restartReplay() { if (!replayFrames.length) return; replayIndex = 0; drawReplayFrame(); playReplay(); }
+    function restartReplay() { if (!replayFrames.length) return; var segment = currentSegment(); replayIndex = segment ? segment.start : 0; drawReplayFrame(); playReplay(); }
     function stepFrame(direction) {
       if (!replayFrames.length) return;
       stopReplay();
-      replayIndex = Math.max(0, Math.min(replayFrames.length - 1, replayIndex + direction));
+      var segment = currentSegment();
+      var lo = segment ? segment.start : 0;
+      var hi = segment ? segment.end : replayFrames.length - 1;
+      replayIndex = Math.max(lo, Math.min(hi, replayIndex + direction));
       drawReplayFrame();
     }
     function toggleContactLoop() {
@@ -3207,7 +3308,9 @@
     els.fsStepBack.addEventListener('click', function () { stepFrame(-1); });
     els.fsStepFwd.addEventListener('click', function () { stepFrame(1); });
     els.fsLoopContact.addEventListener('click', toggleContactLoop);
-    els.fsTimeline.addEventListener('input', function () { stopReplay(); replayIndex = Number(els.fsTimeline.value); drawReplayFrame(); });
+    els.fsTimeline.addEventListener('input', function () { stopReplay(); var seg = currentSegment(); replayIndex = (seg ? seg.start : 0) + Number(els.fsTimeline.value); drawReplayFrame(); });
+    els.fsPrevShot.addEventListener('click', function () { goToShot(-1); });
+    els.fsNextShot.addEventListener('click', function () { goToShot(1); });
     els.startCamera.addEventListener('click', startCamera);
     els.flipCamera.addEventListener('click', flipCamera);
     els.markStroke.addEventListener('click', markManual);
@@ -3227,7 +3330,7 @@
     els.motionDetect.addEventListener('change', function () { motionEvents = []; logSettings('motion_detector_changed'); });
     els.audioDetect.addEventListener('change', function () { audioEvents = []; logSettings('audio_detector_changed'); });
     els.noisyHall.addEventListener('change', function () { logSettings('detection_mode_changed'); });
-    els.timeline.addEventListener('input', function () { stopReplay(); replayIndex = Number(els.timeline.value); drawReplayFrame(); });
+    els.timeline.addEventListener('input', function () { stopReplay(); var seg = currentSegment(); replayIndex = (seg ? seg.start : 0) + Number(els.timeline.value); drawReplayFrame(); });
     // Keep the preview transform honest when the geometry changes under it:
     // viewport rotation/resize, or the stream itself changing size.
     window.addEventListener('resize', function () { if (stream) applyFollowTransform(); });
