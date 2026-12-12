@@ -169,55 +169,99 @@
        player off-screen (portrait frames in the 4:3 phone viewer lost ~58%
        of their height). The replay must show the recorded frame exactly. */
     #replayCanvas { display: none; background: var(--video-bg); object-fit: contain; }
-    /* Replay presentation (2026-12-12): the viewer adopts the stored
-       frame's real aspect ratio instead of the fixed landscape stage, so
-       portrait phone frames fill the width and the player is large — no
-       black-bar squeeze. Width is capped by viewport height so a tall
-       portrait frame still fits on screen. JS sets --replay-aspect /
-       --replay-ratio from the current frame (fitReplayStage) and clears
-       them on return to live, restoring the live stage geometry. */
-    .viewer.replay {
-      aspect-ratio: var(--replay-aspect, 16 / 9);
-      width: min(100%, calc(82vh * var(--replay-ratio, 1.7778)));
-      width: min(100%, calc(82svh * var(--replay-ratio, 1.7778)));
-      margin-inline: auto;
-    }
-    /* Skeleton overlay (pose canvas incl. TRACKED label) is hidden during
-       replay by default; the Skeleton toggle brings it back. Live mode is
-       untouched — these rules only apply under .viewer.replay. */
+    /* Replay = TRUE FULLSCREEN (2026-12-12 redo). The previous fix
+       (stage adopts frame aspect, width capped by viewport height; page chrome
+       fades) FAILED on Raj's iPhone: portrait replay stayed a narrow
+       column, skeleton/TRACKED still drew over it, panels never faded.
+       Now replay moves the canvas into a fixed full-viewport overlay
+       (#replayOverlay) that contains ONLY the video, a close button,
+       shot label, and minimal controls. The pose canvas, MARK SHOT,
+       banners and panels physically stay in the page behind the
+       overlay, so they cannot render over the replay. */
+    body.replaying { overflow: hidden; }
     .viewer.replay #poseCanvas { display: none; }
-    .viewer.replay.show-skeleton #poseCanvas { display: block; }
-    .skeleton-toggle {
-      position: absolute; z-index: 6; top: 16px; right: 16px;
-      display: none; align-items: center; min-height: 36px;
-      padding: 6px 12px; border: 0; border-radius: 999px;
-      background: rgba(9,14,10,.82); color: #fff;
-      font-size: 12px; font-weight: 700; letter-spacing: .04em;
-      backdrop-filter: blur(6px); cursor: pointer;
+    #replayOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 1000;
+      background: #000;
+      display: none;
+      touch-action: manipulation;
     }
-    .viewer.replay .skeleton-toggle { display: inline-flex; }
-    .skeleton-toggle.active { background: var(--signal); color: var(--signal-ink); }
-    /* Replay chrome auto-hide (2026-12-12), mirroring Review mode: while a
-       replay is playing, non-video UI (MARK SHOT row, detector banner, fps
-       notice, status line, side panels incl. replay desk controls, replay
-       badge, skeleton toggle) fades out after 2.5 s without interaction.
-       Tap the video (or anywhere) to bring it back; paused = visible.
-       Opacity only — layout never moves under the viewer. */
-    body.replaying .stage-controls,
-    body.replaying .detector-banner,
-    body.replaying .fps-notice,
-    body.replaying #statusLine,
-    body.replaying .side,
-    body.replaying .replay-badge,
-    body.replaying .skeleton-toggle { transition: opacity .25s ease; }
-    body.replay-chrome-hidden:not(.mode-review) .stage-controls,
-    body.replay-chrome-hidden:not(.mode-review) .detector-banner,
-    body.replay-chrome-hidden:not(.mode-review) .fps-notice,
-    body.replay-chrome-hidden:not(.mode-review) #statusLine,
-    body.replay-chrome-hidden:not(.mode-review) .side,
-    body.replay-chrome-hidden:not(.mode-review) .replay-badge,
-    body.replay-chrome-hidden:not(.mode-review) .skeleton-toggle {
-      opacity: 0; pointer-events: none;
+    #replayOverlay.open { display: block; }
+    #replayOverlay #replayCanvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      background: #000;
+    }
+    .fs-top {
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      z-index: 2;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 10px calc(12px + env(safe-area-inset-left));
+      background: linear-gradient(rgba(0,0,0,.72), transparent);
+      transition: opacity .25s ease;
+    }
+    .fs-label {
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: .05em;
+      text-transform: uppercase;
+      text-shadow: 0 1px 4px rgba(0,0,0,.7);
+    }
+    .fs-controls {
+      position: absolute;
+      left: 0; right: 0; bottom: 0;
+      z-index: 2;
+      display: grid;
+      gap: 8px;
+      padding: 18px calc(12px + env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
+      background: linear-gradient(transparent, rgba(0,0,0,.82));
+      transition: opacity .25s ease;
+    }
+    #replayOverlay.controls-hidden .fs-top,
+    #replayOverlay.controls-hidden .fs-controls { opacity: 0; pointer-events: none; }
+    .fs-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .fs-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 44px;
+      padding: 0 14px;
+      border: 0;
+      border-radius: 10px;
+      background: rgba(255,255,255,.16);
+      color: #fff;
+      font-weight: 700;
+      cursor: pointer;
+      backdrop-filter: blur(6px);
+    }
+    .fs-btn svg { width: 20px; height: 20px; }
+    .fs-btn.active { background: var(--signal); color: var(--signal-ink); }
+    .fs-btn:disabled { opacity: .45; cursor: not-allowed; }
+    .fs-close { background: rgba(255,255,255,.92); color: #111713; }
+    #fsTimeline {
+      flex: 1;
+      min-width: 110px;
+      min-height: 44px;
+      accent-color: var(--signal);
+      cursor: pointer;
+    }
+    .fs-time {
+      color: #fff;
+      font-size: 13px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
     }
     .guide {
       position: absolute;
@@ -705,7 +749,6 @@
             <div class="track-prompt" id="trackPrompt" hidden>Tap your player on the video to track them — everyone else will be ignored</div>
             <div class="fps-badge" id="fpsBadge" role="status" aria-label="Live capture frame rate"><span class="fps-dot" aria-hidden="true"></span><span id="fpsValue">— fps</span><span id="fpsRes" aria-hidden="true">· 720p</span></div>
             <div class="replay-badge" id="replayBadge">Replay</div>
-            <button class="skeleton-toggle" id="skeletonToggle" type="button" aria-pressed="false">Skeleton</button>
             <div class="shot-toast" id="shotToast" role="status">Stroke captured</div>
             <div class="empty-state" id="emptyState">
               <div>
@@ -891,6 +934,38 @@
     <p class="session-note"><strong>Before filming:</strong> get the venue and coach’s permission when other players may appear. Video and microphone analysis stay on this device. Up to eight pinned shot clips remain available until this page closes or reloads.</p>
   </main>
 
+  <!-- Fullscreen replay overlay (2026-12-12 redo). The replay canvas is
+       moved in here while replaying and moved back to the viewer on exit.
+       Only video + close + minimal controls live here: no MARK SHOT, no
+       panels, no skeleton/TRACKED (pose canvas stays in the page). -->
+  <div id="replayOverlay" aria-label="Fullscreen stroke replay" hidden>
+    <div class="fs-top">
+      <span class="fs-label" id="fsClipLabel">Latest shot</span>
+      <button class="fs-btn fs-close" id="fsClose" type="button" aria-label="Exit replay, back to live view">✕ Live</button>
+    </div>
+    <div class="fs-controls" id="fsControls">
+      <div class="fs-row">
+        <button class="fs-btn" id="fsPlayPause" type="button" aria-label="Play or pause replay">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path id="fsPlayIcon" d="M8 5v14l11-7z"/></svg>
+          <span id="fsPlayText">Play</span>
+        </button>
+        <input id="fsTimeline" type="range" min="0" max="100" value="0" aria-label="Replay position" />
+        <span class="fs-time" id="fsTimeLabel">0:00</span>
+      </div>
+      <div class="fs-row">
+        <button class="fs-btn" id="fsRestart" type="button">↺ Restart</button>
+        <button class="fs-btn" id="fsStepBack" type="button" aria-label="Step back one frame">‹ 1 frame</button>
+        <button class="fs-btn" id="fsStepFwd" type="button" aria-label="Step forward one frame">1 frame ›</button>
+        <button class="fs-btn" id="fsLoopContact" type="button" aria-pressed="false">Loop contact</button>
+        <span class="fs-row" role="group" aria-label="Playback speed">
+          <button class="fs-btn speed-btn" data-speed="1" type="button">1×</button>
+          <button class="fs-btn speed-btn active" data-speed="0.5" type="button">½×</button>
+          <button class="fs-btn speed-btn" data-speed="0.2" type="button">⅕×</button>
+        </span>
+      </div>
+    </div>
+  </div>
+
   <canvas id="captureCanvas" hidden></canvas>
   <canvas id="analysisCanvas" width="96" height="54" hidden></canvas>
 
@@ -931,7 +1006,12 @@
       poseMeterFill: document.getElementById('poseMeterFill'), poseMeterValue: document.getElementById('poseMeterValue'),
       reportCount: document.getElementById('reportCount'), reportBody: document.getElementById('reportBody'),
       detectorBanner: document.getElementById('detectorBanner'), detectorBannerText: document.getElementById('detectorBannerText'),
-      skeletonToggle: document.getElementById('skeletonToggle')
+      replayOverlay: document.getElementById('replayOverlay'), fsClose: document.getElementById('fsClose'),
+      fsClipLabel: document.getElementById('fsClipLabel'), fsTimeLabel: document.getElementById('fsTimeLabel'),
+      fsTimeline: document.getElementById('fsTimeline'), fsPlayPause: document.getElementById('fsPlayPause'),
+      fsPlayIcon: document.getElementById('fsPlayIcon'), fsPlayText: document.getElementById('fsPlayText'),
+      fsRestart: document.getElementById('fsRestart'), fsStepBack: document.getElementById('fsStepBack'),
+      fsStepFwd: document.getElementById('fsStepFwd'), fsLoopContact: document.getElementById('fsLoopContact')
     };
 
     var stream = null;
@@ -974,10 +1054,9 @@
     var replayTimer = null;
     var contactLoop = false;
     var drawToken = 0;
-    // Replay presentation (2026-12-12): stage aspect + chrome auto-hide.
+    // Fullscreen replay overlay controls auto-hide (2026-12-12 redo).
     var REPLAY_CHROME_HIDE_MS = 2500;
     var replayChromeTimer = null;
-    var replayAspectKey = '';
     var toastTimer = null;
     var sessionStartEpoch = null;
     var sessionStartPerf = 0;
@@ -1934,8 +2013,11 @@
     }
 
     function iconPause(paused) {
-      els.playIcon.setAttribute('d', paused ? 'M8 5v14l11-7z' : 'M7 5h4v14H7zm6 0h4v14h-4z');
+      var d = paused ? 'M8 5v14l11-7z' : 'M7 5h4v14H7zm6 0h4v14h-4z';
+      els.playIcon.setAttribute('d', d);
       els.playText.textContent = paused ? 'Play' : 'Pause';
+      els.fsPlayIcon.setAttribute('d', d);
+      els.fsPlayText.textContent = paused ? 'Play' : 'Pause';
     }
 
     function motionThreshold() { return 10.5; }
@@ -1946,30 +2028,18 @@
       els.meter.setAttribute('aria-valuenow', String(Math.round(currentAudioLevel)));
     }
 
-    /* Replay presentation helpers (2026-12-12) — presentation only.
-       fitReplayStage: viewer adopts the stored frame's aspect ratio so
-       portrait frames fill the width (CSS caps width by viewport height).
-       Chrome auto-hide mirrors Review mode: 2.5 s without interaction
-       while playing fades non-video UI; any tap brings it back; paused
-       keeps it visible. Neither touches capture, detection, or timing. */
-    function fitReplayStage(frame) {
-      if (!frame || !frame.width || !frame.height) return;
-      var key = frame.width + 'x' + frame.height;
-      if (key === replayAspectKey) return;
-      replayAspectKey = key;
-      els.viewer.style.setProperty('--replay-aspect', frame.width + ' / ' + frame.height);
-      els.viewer.style.setProperty('--replay-ratio', String(frame.width / frame.height));
-    }
-
-    function clearReplayStage() {
-      replayAspectKey = '';
-      els.viewer.style.removeProperty('--replay-aspect');
-      els.viewer.style.removeProperty('--replay-ratio');
-    }
-
+    /* Fullscreen replay (2026-12-12 redo) — presentation only.
+       The previous stage-aspect + page-chrome-fade fix failed on Raj's
+       iPhone, so replay now moves the canvas into #replayOverlay, a
+       fixed full-viewport layer containing only the video, close
+       button, shot label and minimal controls. Pose canvas, MARK SHOT,
+       banners and panels stay in the page behind it and cannot render
+       over the replay. Controls auto-hide after 2.5 s while playing;
+       tap video toggles; paused = visible. Capture, detection, clip
+       timing and Review mode are untouched. */
     function hideReplayChrome() {
-      if (replayPlaying && document.body.classList.contains('replaying')) {
-        document.body.classList.add('replay-chrome-hidden');
+      if (replayPlaying && els.replayOverlay.classList.contains('open')) {
+        els.replayOverlay.classList.add('controls-hidden');
       }
     }
 
@@ -1980,45 +2050,41 @@
     }
 
     function showReplayChrome() {
-      document.body.classList.remove('replay-chrome-hidden');
+      els.replayOverlay.classList.remove('controls-hidden');
       scheduleReplayChromeHide();
-    }
-
-    function replayChromeInteract() {
-      if (!document.body.classList.contains('replaying')) return;
-      showReplayChrome();
     }
 
     function setLiveMode() {
       stopReplay();
       clearTimeout(replayChromeTimer);
-      document.body.classList.remove('replaying', 'replay-chrome-hidden');
-      els.viewer.classList.remove('show-skeleton');
-      els.skeletonToggle.classList.remove('active');
-      els.skeletonToggle.setAttribute('aria-pressed', 'false');
-      clearReplayStage();
+      document.body.classList.remove('replaying');
+      // Close the fullscreen overlay and put the canvas back in the viewer.
+      els.replayOverlay.classList.remove('open', 'controls-hidden');
+      els.replayOverlay.hidden = true;
+      els.viewer.insertBefore(els.replayCanvas, els.poseCanvas);
       els.replayCanvas.style.display = 'none';
       els.camera.style.display = 'block';
       els.viewer.classList.remove('replay');
       if (stream) els.viewer.classList.add('live');
       els.backLive.disabled = true;
       els.markStroke.disabled = !stream;
-      // Viewer geometry just changed back to the live stage — recompute the
-      // preview/pose transform for the restored size.
+      // Viewer geometry restored — recompute the preview/pose transform.
       if (stream) applyFollowTransform();
       setStatus(stream ? 'Live · manual marking ready; synchronized auto detection is watching quietly.' : 'Camera is off.');
     }
 
     function setReplayMode() {
       els.camera.style.display = 'none';
-      els.replayCanvas.style.display = 'block';
       els.viewer.classList.remove('live');
       els.viewer.classList.add('replay');
-      // Skeleton hidden by default in replay; toggle brings it back.
-      els.viewer.classList.remove('show-skeleton');
-      els.skeletonToggle.classList.remove('active');
-      els.skeletonToggle.setAttribute('aria-pressed', 'false');
-      document.body.classList.add('replaying');
+      // Move ONLY the replay canvas into the fullscreen overlay. The
+      // pose canvas (skeleton/TRACKED) stays in the page behind it.
+      els.replayOverlay.insertBefore(els.replayCanvas, els.replayOverlay.firstChild);
+      els.replayCanvas.style.display = 'block';
+      els.replayOverlay.hidden = false;
+      els.replayOverlay.classList.add('open');
+      els.replayOverlay.classList.remove('controls-hidden');
+      document.body.classList.add('replaying'); // locks page scroll
       showReplayChrome();
       els.backLive.disabled = false;
       els.markStroke.disabled = !stream;
@@ -2632,7 +2698,8 @@
       els.stepBack.disabled = false;
       els.stepFwd.disabled = false;
       els.loopContact.disabled = false;
-      fitReplayStage(replayFrames[0]);
+      els.fsTimeline.max = Math.max(0, replayFrames.length - 1);
+      els.fsTimeline.value = 0;
       setReplayMode();
       drawReplayFrame();
       playReplay();
@@ -2649,7 +2716,6 @@
       if (!replayFrames.length) return;
       var token = ++drawToken;
       var frame = replayFrames[Math.min(replayIndex, replayFrames.length - 1)];
-      fitReplayStage(frame);
       try {
         var bitmap = await createImageBitmap(frame.blob);
         if (token !== drawToken) { bitmap.close(); return; }
@@ -2660,13 +2726,18 @@
         ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
       } catch (err) {}
       els.timeline.value = replayIndex;
+      els.fsTimeline.value = replayIndex;
       var segment = currentSegment();
       if (segment) {
         els.replayBadge.textContent = segment.total > 1 ? 'Replay · shot ' + segment.position + ' of ' + segment.total : 'Replay · latest shot';
-        els.clipLabel.textContent = segment.total > 1 ? 'Shot ' + segment.position + ' of ' + segment.total : 'Latest shot';
+        var label = segment.total > 1 ? 'Shot ' + segment.position + ' of ' + segment.total : 'Latest shot';
+        els.clipLabel.textContent = label;
+        els.fsClipLabel.textContent = label;
       }
       var seconds = replayIndex / effectiveFrameRate;
-      els.timeLabel.textContent = '0:' + String(Math.floor(seconds)).padStart(2, '0');
+      var timeText = '0:' + String(Math.floor(seconds)).padStart(2, '0');
+      els.timeLabel.textContent = timeText;
+      els.fsTimeLabel.textContent = timeText;
     }
 
     function playReplay() {
@@ -2696,7 +2767,7 @@
     function stopReplay() {
       replayPlaying = false; clearTimeout(replayTimer); replayTimer = null; iconPause(true);
       // Paused = chrome visible (no-op outside replay mode).
-      if (document.body.classList.contains('replaying')) showReplayChrome();
+      if (els.replayOverlay.classList.contains('open')) showReplayChrome();
     }
     function toggleReplay() { if (!replayFrames.length) return; if (replayPlaying) stopReplay(); else playReplay(); }
     function restartReplay() { if (!replayFrames.length) return; replayIndex = 0; drawReplayFrame(); playReplay(); }
@@ -2711,6 +2782,8 @@
       contactLoop = !contactLoop;
       els.loopContact.classList.toggle('active', contactLoop);
       els.loopContact.setAttribute('aria-pressed', String(contactLoop));
+      els.fsLoopContact.classList.toggle('active', contactLoop);
+      els.fsLoopContact.setAttribute('aria-pressed', String(contactLoop));
       if (contactLoop) {
         var segment = currentSegment();
         if (segment) { replayIndex = segment.loopStart; drawReplayFrame(); }
@@ -3116,30 +3189,25 @@
     });
     els.poseCanvas.addEventListener('click', onViewerTap);
     els.viewer.addEventListener('click', function (e) {
-      if (poseFlagMode) { onViewerTap(e); return; }
-      // Replay chrome: tap video to show hidden UI, tap again while
-      // playing to hide it now (mirrors Review mode).
-      if (!document.body.classList.contains('replaying')) return;
-      if (document.body.classList.contains('replay-chrome-hidden')) replayChromeInteract();
+      if (poseFlagMode) onViewerTap(e);
+    });
+    // Fullscreen replay: tap video toggles controls; taps on controls
+    // reset the 2.5 s auto-hide timer instead.
+    els.replayOverlay.addEventListener('click', function (e) {
+      if (e.target.closest && e.target.closest('.fs-controls, .fs-top')) return;
+      if (els.replayOverlay.classList.contains('controls-hidden')) showReplayChrome();
       else if (replayPlaying) hideReplayChrome();
     });
-    // Any interaction outside the viewer (replay desk, MARK SHOT, banners)
-    // counts as activity: show chrome and restart the 2.5 s hide timer.
-    // When chrome is hidden those areas are pointer-events:none, so a tap
-    // there lands on the page and still brings the UI back.
-    document.addEventListener('pointerdown', function (e) {
-      if (!document.body.classList.contains('replaying')) return;
-      if (e.target && e.target.closest && e.target.closest('#viewer')) return;
-      replayChromeInteract();
+    els.replayOverlay.addEventListener('pointerdown', function (e) {
+      if (e.target.closest && e.target.closest('.fs-controls, .fs-top')) showReplayChrome();
     });
-    els.skeletonToggle.addEventListener('pointerdown', function (e) { e.stopPropagation(); });
-    els.skeletonToggle.addEventListener('click', function (e) {
-      e.stopPropagation();
-      var on = els.viewer.classList.toggle('show-skeleton');
-      els.skeletonToggle.classList.toggle('active', on);
-      els.skeletonToggle.setAttribute('aria-pressed', String(on));
-      replayChromeInteract();
-    });
+    els.fsClose.addEventListener('click', setLiveMode);
+    els.fsPlayPause.addEventListener('click', toggleReplay);
+    els.fsRestart.addEventListener('click', restartReplay);
+    els.fsStepBack.addEventListener('click', function () { stepFrame(-1); });
+    els.fsStepFwd.addEventListener('click', function () { stepFrame(1); });
+    els.fsLoopContact.addEventListener('click', toggleContactLoop);
+    els.fsTimeline.addEventListener('input', function () { stopReplay(); replayIndex = Number(els.fsTimeline.value); drawReplayFrame(); });
     els.startCamera.addEventListener('click', startCamera);
     els.flipCamera.addEventListener('click', flipCamera);
     els.markStroke.addEventListener('click', markManual);
@@ -3183,6 +3251,9 @@
           event.preventDefault(); rvStepFrame(event.code === 'ArrowLeft' ? -1 : 1);
         }
         return;
+      }
+      if (event.code === 'Escape' && els.replayOverlay.classList.contains('open')) {
+        setLiveMode(); return;
       }
       if (event.code === 'Space' && event.target.tagName !== 'INPUT' && event.target.tagName !== 'SELECT' && event.target.tagName !== 'BUTTON') {
         event.preventDefault(); markManual();
