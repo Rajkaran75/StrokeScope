@@ -70,6 +70,7 @@
       margin: 0 auto;
       padding: max(18px, env(safe-area-inset-top)) clamp(16px, 3vw, 42px) max(30px, env(safe-area-inset-bottom));
     }
+    .intro[hidden] { display: none; } /* .intro display:grid would otherwise override [hidden] */
     .intro {
       display: grid;
       grid-template-columns: minmax(0, 1.25fr) minmax(270px, .75fr);
@@ -248,6 +249,12 @@
     .fs-btn svg { width: 20px; height: 20px; }
     .fs-btn.active { background: var(--signal); color: var(--signal-ink); }
     .fs-btn:disabled { opacity: .45; cursor: not-allowed; }
+    .fs-nav-row { flex-wrap: nowrap; }
+    .fs-nav-btn { flex: 1; min-height: 52px; font-size: 16px; background: rgba(255,255,255,.24); }
+    .fs-btn-small { min-height: 40px; padding: 0 10px; font-size: 13px; }
+    /* Desk .speed-btn styling (dark ink, pill) must not leak into overlay */
+    #replayOverlay .speed-btn { flex: none; border: 0; border-radius: 10px; background: rgba(255,255,255,.16); color: #fff; }
+    #replayOverlay .speed-btn.active { background: var(--signal); color: var(--signal-ink); }
     .fs-close { background: rgba(255,255,255,.92); color: #111713; }
     #fsTimeline {
       flex: 1;
@@ -952,17 +959,19 @@
         <input id="fsTimeline" type="range" min="0" max="100" value="0" aria-label="Replay position" />
         <span class="fs-time" id="fsTimeLabel">0:00</span>
       </div>
+      <div class="fs-row fs-nav-row">
+        <button class="fs-btn fs-nav-btn" id="fsPrevShot" type="button" aria-label="Previous shot">‹ Prev shot</button>
+        <button class="fs-btn fs-nav-btn" id="fsNextShot" type="button" aria-label="Next shot">Next shot ›</button>
+      </div>
       <div class="fs-row">
-        <button class="fs-btn" id="fsPrevShot" type="button" aria-label="Previous shot">‹ Prev shot</button>
-        <button class="fs-btn" id="fsNextShot" type="button" aria-label="Next shot">Next shot ›</button>
-        <button class="fs-btn" id="fsRestart" type="button">↺ Restart</button>
-        <button class="fs-btn" id="fsStepBack" type="button" aria-label="Step back one frame">‹ 1 frame</button>
-        <button class="fs-btn" id="fsStepFwd" type="button" aria-label="Step forward one frame">1 frame ›</button>
-        <button class="fs-btn" id="fsLoopContact" type="button" aria-pressed="false">Loop contact</button>
+        <button class="fs-btn fs-btn-small" id="fsRestart" type="button">↺ Restart</button>
+        <button class="fs-btn fs-btn-small" id="fsStepBack" type="button" aria-label="Step back one frame">‹ 1 frame</button>
+        <button class="fs-btn fs-btn-small" id="fsStepFwd" type="button" aria-label="Step forward one frame">1 frame ›</button>
+        <button class="fs-btn fs-btn-small" id="fsLoopContact" type="button" aria-pressed="false">Loop contact</button>
         <span class="fs-row" role="group" aria-label="Playback speed">
-          <button class="fs-btn speed-btn" data-speed="1" type="button">1×</button>
-          <button class="fs-btn speed-btn active" data-speed="0.5" type="button">½×</button>
-          <button class="fs-btn speed-btn" data-speed="0.2" type="button">⅕×</button>
+          <button class="fs-btn fs-btn-small speed-btn" data-speed="1" type="button">1×</button>
+          <button class="fs-btn fs-btn-small speed-btn active" data-speed="0.5" type="button">½×</button>
+          <button class="fs-btn fs-btn-small speed-btn" data-speed="0.2" type="button">⅕×</button>
         </span>
       </div>
     </div>
@@ -1091,10 +1100,19 @@
     var poseLastSeenAt = 0;
     var poseVisibleSince = 0;
     var poseVisibleCentroid = null;
-    // Marking guard / framing (2026-12-12): auto-marks only fire for a locked
-    // player who is big enough in frame; manual marks always work.
+    // Marking guard / framing (2026-12-12, v2 same day): auto-marks only
+    // fire for a locked player who is big enough, reasonably centered, not
+    // clipped at the left/right edge, and with shoulders+hips visible.
+    // v1 checked height only — a partial body close to the camera during
+    // setup is tall, so it passed and pinned a ceiling clip. Manual marks
+    // always work.
     var MIN_PLAYER_HEIGHT_FRAC = 0.25;   // tunable: tracked-player bbox height / frame height
+    var CENTER_X_MIN = 0.20, CENTER_X_MAX = 0.80;  // tunable: bbox center x range (fraction of frame width)
+    var CENTER_Y_MIN = 0.15, CENTER_Y_MAX = 0.85;  // tunable: bbox center y range (fraction of frame height)
+    var EDGE_MARGIN_FRAC = 0.02;         // tunable: bbox touching left/right edge within this = clipped
+    var CORE_VIS_MIN = 0.5;              // tunable: min visibility for shoulders (11,12) + hips (23,24)
     var playerHeightFrac = 0;            // EMA of tracked player bbox height fraction
+    var playerBboxEma = null;            // EMA of tracked player bbox {xMin,xMax,yMin,yMax,coreVisible}
     var playerHeightSeenAt = 0;
     var recentTapAudioLevels = []; // peak audio level measured at each manual tap (for honest threshold check)
     var lastBannerUpdateAt = 0;
@@ -1651,24 +1669,70 @@
       return s[Math.floor(s.length / 2)];
     }
 
-    function playerBboxHeightFrac(lm) {
-      var minY = Infinity, maxY = -Infinity, n = 0;
+    // Full bbox of the tracked player in raw-frame fractions, plus whether
+    // both shoulders and both hips are visible. Head/feet clipping at
+    // top/bottom is normal TT framing and is NOT a rejection reason.
+    function playerBbox(lm) {
+      var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, n = 0;
       for (var i = 0; i < lm.length; i++) {
         var p = lm[i];
-        if (!p || typeof p.y !== 'number') continue;
+        if (!p || typeof p.x !== 'number' || typeof p.y !== 'number') continue;
         if (p.visibility != null && p.visibility < 0.5) continue;
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
         if (p.y < minY) minY = p.y;
         if (p.y > maxY) maxY = p.y;
         n += 1;
       }
-      return n >= 4 ? Math.max(0, maxY - minY) : 0;
+      if (n < 4) return null;
+      var coreVisible = [11, 12, 23, 24].every(function (idx) {
+        var q = lm[idx];
+        return !!q && (q.visibility == null || q.visibility >= CORE_VIS_MIN);
+      });
+      return { xMin: minX, xMax: maxX, yMin: minY, yMax: maxY, coreVisible: coreVisible };
     }
 
-    // 'good' | 'too-small' | 'no-lock' — drives the marking guard + banner.
+    function playerBboxHeightFrac(lm) {
+      var b = playerBbox(lm);
+      return b ? Math.max(0, b.yMax - b.yMin) : 0;
+    }
+
+    // 'good' | 'no-lock' | 'edge-clipped' | 'off-center' | 'partial' |
+    // 'too-small' — drives the marking guard + banner. Order matters: the
+    // setup failure (partial body at the edge, close to camera) must read
+    // as edge-clipped, not pass on height.
     function framingState() {
       if (!trackedAnchor) return 'no-lock';
+      var b = playerBboxEma;
+      if (b) {
+        if (b.xMin <= EDGE_MARGIN_FRAC || b.xMax >= 1 - EDGE_MARGIN_FRAC) return 'edge-clipped';
+        var cx = (b.xMin + b.xMax) / 2, cy = (b.yMin + b.yMax) / 2;
+        if (cx < CENTER_X_MIN || cx > CENTER_X_MAX || cy < CENTER_Y_MIN || cy > CENTER_Y_MAX) return 'off-center';
+        if (!b.coreVisible) return 'partial';
+      }
       if (playerHeightFrac > 0 && playerHeightFrac < MIN_PLAYER_HEIGHT_FRAC) return 'too-small';
       return 'good';
+    }
+
+    function guardRejectReason(state) {
+      return {
+        'no-lock': 'rejected_guard_no_player_locked',
+        'edge-clipped': 'rejected_guard_edge_clipped',
+        'off-center': 'rejected_guard_off_center',
+        'partial': 'rejected_guard_partial_body',
+        'too-small': 'rejected_guard_player_too_small'
+      }[state] || 'rejected_guard_framing';
+    }
+
+    // Short warning naming the failing condition (manual-mark toast).
+    function framingWarning(state) {
+      return {
+        'no-lock': 'No player locked — clip may be unusable',
+        'edge-clipped': 'Player at edge — clip may be unusable',
+        'off-center': 'Player off-center — clip may be unusable',
+        'partial': 'Player partly out of frame — clip may be unusable',
+        'too-small': 'Player too small — clip may be unusable'
+      }[state] || 'Framing poor — clip may be unusable';
     }
 
     function updateDetectorBanner() {
@@ -1690,10 +1754,22 @@
       // Pose is the primary path. Audio+motion is the backup path.
       var poseArmed = poseOn && !!trackedAnchor;
       var backupReady = els.audioDetect.checked && els.motionDetect.checked && !audioTooHigh;
-      if (poseArmed && framingState() === 'too-small') {
+      if (poseArmed && framingState() !== 'good') {
+        var fs = framingState();
         banner.className = 'detector-banner warn'; banner.hidden = false;
-        if (strong) strong.textContent = 'Player too small — auto-marking paused';
-        textEl.textContent = 'Player is locked but fills only ~' + Math.round(playerHeightFrac * 100) + '% of frame height (need ~' + Math.round(MIN_PLAYER_HEIGHT_FRAC * 100) + '%+). Move the phone closer or zoom so the player is bigger — auto-marks are held until then so junk clips are not pinned. Manual MARK SHOT still works.';
+        if (fs === 'edge-clipped') {
+          if (strong) strong.textContent = 'Player at edge — center the player';
+          textEl.textContent = 'The locked player is clipped at the left/right edge of the frame, so auto-marks are held — this is how setup junk clips got pinned. Re-aim the phone so the whole player is inside the frame. Manual MARK SHOT still works.';
+        } else if (fs === 'off-center') {
+          if (strong) strong.textContent = 'Player off-center — center the player';
+          textEl.textContent = 'The locked player is too far from the center of the frame, so auto-marks are held. Re-aim the phone so the player sits in the middle of the picture. Manual MARK SHOT still works.';
+        } else if (fs === 'partial') {
+          if (strong) strong.textContent = 'Player partly out of frame — auto-marking paused';
+          textEl.textContent = 'Shoulders or hips are not visible, so this may be a partial body close to the camera rather than a player at the table. Auto-marks are held until the full torso is in frame. Manual MARK SHOT still works.';
+        } else {
+          if (strong) strong.textContent = 'Player too small — move closer';
+          textEl.textContent = 'Player is locked but fills only ~' + Math.round(playerHeightFrac * 100) + '% of frame height (need ~' + Math.round(MIN_PLAYER_HEIGHT_FRAC * 100) + '%+). Move the phone closer or zoom so the player is bigger — auto-marks are held until then so junk clips are not pinned. Manual MARK SHOT still works.';
+        }
         return;
       }
       if (poseArmed) {
@@ -1758,7 +1834,7 @@
       poseLandmarks = lm;
       drawPoseOverlay(lm);
       if (!lm) {
-        poseVisibleSince = 0; poseVisibleCentroid = null; playerHeightFrac = 0;
+        poseVisibleSince = 0; poseVisibleCentroid = null; playerHeightFrac = 0; playerBboxEma = null;
         if (trackedAnchor && now - poseLastSeenAt > FOLLOW_LOST_MS) easeFollowToFullFrame(now);
         if (now - lastBannerUpdateAt > 800) { lastBannerUpdateAt = now; updateDetectorBanner(); }
         return;
@@ -1779,7 +1855,7 @@
           }
         }
         if (poseVisibleSince && now - poseVisibleSince >= 900) {
-          trackedAnchor = { x: centroid.x, y: centroid.y };
+          trackedAnchor = { x: centroid.x, y: centroid.y }; playerBboxEma = null; playerHeightFrac = 0; playerHeightSeenAt = 0;
           poseLastSeenAt = now;
           followCenter = { x: centroid.x, y: centroid.y };
           poseSamples = [];
@@ -1806,10 +1882,17 @@
       }
       poseLastSeenAt = now;
       if (trackedAnchor) {
-        var hFrac = playerBboxHeightFrac(lm);
+        var bboxNow = playerBbox(lm);
+        var hFrac = bboxNow ? Math.max(0, bboxNow.yMax - bboxNow.yMin) : 0;
         if (hFrac > 0) {
           playerHeightFrac = playerHeightSeenAt ? playerHeightFrac * 0.7 + hFrac * 0.3 : hFrac;
           playerHeightSeenAt = now;
+        }
+        if (bboxNow) {
+          if (playerBboxEma) {
+            ['xMin', 'xMax', 'yMin', 'yMax'].forEach(function (k) { playerBboxEma[k] = playerBboxEma[k] * 0.7 + bboxNow[k] * 0.3; });
+            playerBboxEma.coreVisible = bboxNow.coreVisible;
+          } else playerBboxEma = bboxNow;
         }
         if (now - lastBannerUpdateAt > 800) { lastBannerUpdateAt = now; updateDetectorBanner(); }
       }
@@ -1847,9 +1930,9 @@
       if (!trackedAnchor) return; // no flagged player yet — never auto-count
       if (peakVel >= POSE_WRIST_VEL_SPIKE && currentElbowSweep >= POSE_ELBOW_SWEEP_DEG) {
         if (now < poseCooldownUntil) { logPose(peakTime, peakVel, currentElbowSweep, wristConf, false, 'rejected_cooldown'); return; }
-        if (framingState() === 'too-small') {
+        if (framingState() !== 'good') {
           poseCooldownUntil = now + POSE_COOLDOWN_MS;
-          logPose(peakTime, peakVel, currentElbowSweep, wristConf, false, 'rejected_guard_player_too_small');
+          logPose(peakTime, peakVel, currentElbowSweep, wristConf, false, guardRejectReason(framingState()));
           poseSamples = [];
           return;
         }
@@ -1967,7 +2050,7 @@
         var c = poseCentroid(poseLandmarks);
         if (c && Math.hypot(c.x - imgX, c.y - imgY) <= 0.38) { imgX = c.x; imgY = c.y; }
       }
-      trackedAnchor = { x: imgX, y: imgY };
+      trackedAnchor = { x: imgX, y: imgY }; playerBboxEma = null; playerHeightFrac = 0; playerHeightSeenAt = 0;
       poseVisibleSince = 0; poseVisibleCentroid = null;
       poseLastSeenAt = performance.now();
       poseSamples = [];
@@ -2155,7 +2238,7 @@
       if (stream) stream.getTracks().forEach(function (track) { track.stop(); });
       stream = null;
       var introEl2 = document.getElementById('introSection'); if (introEl2) introEl2.hidden = false;
-      playerHeightFrac = 0; playerHeightSeenAt = 0;
+      playerHeightFrac = 0; playerHeightSeenAt = 0; playerBboxEma = null;
       els.camera.srcObject = null;
       els.meterFill.style.width = '0%';
       els.meterValue.textContent = 'Mic off';
@@ -2381,7 +2464,7 @@
       autoCooldownUntil = time + 500;
       var guard = framingState();
       if (guard !== 'good') {
-        logAuto(contactTime, 'coincidence', audioEvent && audioEvent.level, motionEvent && motionEvent.score, false, guard === 'too-small' ? 'rejected_guard_player_too_small' : 'rejected_guard_no_player_locked');
+        logAuto(contactTime, 'coincidence', audioEvent && audioEvent.level, motionEvent && motionEvent.score, false, guardRejectReason(guard));
         return;
       }
       var result = recordShotAt(contactTime, 'auto');
@@ -2520,7 +2603,7 @@
       if (bestEntry) { contactTime = bestEntry.time; contactMethod = 'snapped_audio_onset'; }
       var result = recordShotAt(contactTime, 'manual');
       if (result.kept && framingState() !== 'good') {
-        showToast(framingState() === 'too-small' ? 'Player too small — clip may be unusable' : 'No player locked — clip may be unusable');
+        showToast(framingWarning(framingState()));
       }
       sessionEvents.manualEvents.push([
         elapsedMs(tapTime), 'manual_mark', elapsedMs(contactTime), !!result.kept, result.dedup, contactMethod
@@ -2759,6 +2842,8 @@
           if (diff < bestDiff) { bestDiff = diff; contactIdx = i; }
         }
         var halfWin = Math.round(0.5 * effectiveFrameRate);
+        segment.startTime = replayFrames[start] ? replayFrames[start].time : 0;
+        segment.endTime = replayFrames[segment.end] ? replayFrames[segment.end].time : segment.startTime;
         segment.contactIdx = contactIdx;
         segment.loopStart = Math.max(start, contactIdx - halfWin);
         segment.loopEnd = Math.min(replayFrames.length - 1, contactIdx + halfWin);
@@ -2818,6 +2903,24 @@
       if (!replayFrames.length) return;
       var token = ++drawToken;
       var frame = replayFrames[Math.min(replayIndex, replayFrames.length - 1)];
+      // Label/timeline first: they must not wait on bitmap decode.
+      var segment = currentSegment();
+      syncReplayTimeline();
+      if (segment) {
+        var label = 'Shot ' + segment.position + ' of ' + segment.total;
+        els.replayBadge.textContent = 'Replay · shot ' + segment.position + ' of ' + segment.total;
+        els.clipLabel.textContent = label;
+        els.fsClipLabel.textContent = label;
+      }
+      // Position within THIS shot only, from real frame timestamps (the old
+      // frames/effectiveFrameRate math read 0:06 for a ~2.25s clip whenever
+      // the fps estimate lagged the real capture rate).
+      var posSec = segment && frame ? Math.max(0, (frame.time - segment.startTime) / 1000) : 0;
+      var durSec = segment ? Math.max(0, (segment.endTime - segment.startTime) / 1000) : 0;
+      var fmtT = function (s) { return Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'); };
+      var timeText = fmtT(posSec) + ' / ' + fmtT(durSec);
+      els.timeLabel.textContent = timeText;
+      els.fsTimeLabel.textContent = timeText;
       try {
         var bitmap = await createImageBitmap(frame.blob);
         if (token !== drawToken) { bitmap.close(); return; }
@@ -2827,18 +2930,6 @@
         ctx.fillStyle = '#050806'; ctx.fillRect(0, 0, canvas.width, canvas.height);
         ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height); bitmap.close();
       } catch (err) {}
-      var segment = currentSegment();
-      syncReplayTimeline();
-      if (segment) {
-        var label = 'Shot ' + segment.position + ' of ' + segment.total;
-        els.replayBadge.textContent = 'Replay · shot ' + segment.position + ' of ' + segment.total;
-        els.clipLabel.textContent = label;
-        els.fsClipLabel.textContent = label;
-      }
-      var seconds = (segment ? replayIndex - segment.start : replayIndex) / effectiveFrameRate;
-      var timeText = '0:' + String(Math.floor(seconds)).padStart(2, '0');
-      els.timeLabel.textContent = timeText;
-      els.fsTimeLabel.textContent = timeText;
     }
 
     function playReplay() {
@@ -3286,7 +3377,7 @@
     els.poseDetect.addEventListener('change', function () {
       logSettings('pose_detector_changed');
       if (els.poseDetect.checked && stream) { initPose().then(function () { startPoseLoop(); updatePoseUi(); }); }
-      else { stopPoseLoop(); exitFlagMode(); trackedAnchor = null; poseVisibleSince = 0; poseVisibleCentroid = null; followCenter = { x: 0.5, y: 0.5 }; followScale = 1; setFollowState('full-frame', performance.now()); applyFollowTransform(); updatePoseUi(); }
+      else { stopPoseLoop(); exitFlagMode(); trackedAnchor = null; playerBboxEma = null; playerHeightFrac = 0; playerHeightSeenAt = 0; poseVisibleSince = 0; poseVisibleCentroid = null; followCenter = { x: 0.5, y: 0.5 }; followScale = 1; setFollowState('full-frame', performance.now()); applyFollowTransform(); updatePoseUi(); }
     });
     els.poseCanvas.addEventListener('click', onViewerTap);
     els.viewer.addEventListener('click', function (e) {
