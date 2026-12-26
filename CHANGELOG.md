@@ -2,6 +2,12 @@
 
 All notable changes to the app, newest first. Dates are Pacific.
 
+## 2026-12-26 — Step 4 geometry + honest audio (build 2026-12-26-step4)
+
+- Wrist speed and elbow angle now aspect-corrected (landscape horizontal motion was under-counted ~1.8x); pose can also fire on wrist speed in player-heights/s (>=3.2), distance-independent.
+- Calibration now reports hits indistinguishable from room noise instead of claiming ready. Manual toast no longer claims corrected to contact.
+- Headless regression ALL PASS; iPhone retest is verification.
+
 ## 2026-12-26 — Step 3 diagnostics after club test (build 2026-12-26-step3)
 
 - Club test Dec 26: 8 manual marks, pose 0/8, audio+motion 0/8. This build does not claim to fix detection; it makes the next test diagnosable.

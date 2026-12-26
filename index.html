@@ -1030,7 +1030,7 @@
     var facingMode = 'user';
     var captureTimer = null;
     var captureBusy = false;
-    var APP_BUILD = '2026-12-26-step3';
+    var APP_BUILD = '2026-12-26-step4';
     var frameRate = 30;
     var effectiveFrameRate = 15;
     var frameIntervalEMA = 0;
@@ -1080,7 +1080,8 @@
     var sessionId = '';
     var sessionEvents = { autoMarks: [], manualEvents: [], telemetry: [], settingsChanges: [], poseMarks: [], tapEvidence: [] };
     // Pose-gated detection (v2) — primary judge, fully on-device
-    var POSE_WRIST_VEL_SPIKE = 1.7;      // normalized units / second
+    var POSE_WRIST_VEL_SPIKE = 1.7;      // frame-height units / second (aspect-corrected)
+    var POSE_BODY_VEL_SPIKE = 3.2;       // player-heights / second: distance-independent
     var POSE_ELBOW_SWEEP_DEG = 24;       // degrees inside the window
     var POSE_WINDOW_MS = 450;            // signature window (~300–500 ms)
     var POSE_COOLDOWN_MS = 600;
@@ -1830,8 +1831,9 @@
     }
 
     function elbowAngleDeg(shoulder, elbow, wrist) {
-      var ax = shoulder.x - elbow.x, ay = shoulder.y - elbow.y;
-      var bx = wrist.x - elbow.x, by = wrist.y - elbow.y;
+      var size = streamSize(), aspect = size.W / size.H;
+      var ax = (shoulder.x - elbow.x) * aspect, ay = shoulder.y - elbow.y;
+      var bx = (wrist.x - elbow.x) * aspect, by = wrist.y - elbow.y;
       var la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
       if (!la || !lb) return 0;
       var cos = Math.max(-1, Math.min(1, (ax * bx + ay * by) / (la * lb)));
@@ -1970,7 +1972,8 @@
       var prev = poseSamples[poseSamples.length - 1];
       if (prev && prev.arm === trackedArmSide) {
         var dt = Math.max(16, now - prev.t) / 1000;
-        vel = Math.hypot(wrist.x - prev.wx, wrist.y - prev.wy) / dt;
+        var vsize = streamSize();
+        vel = Math.hypot((wrist.x - prev.wx) * vsize.W / vsize.H, wrist.y - prev.wy) / dt;
       }
       currentWristVel = vel;
       var heightFrac = playerHeightFrac > 0 ? playerHeightFrac : null;
@@ -1982,20 +1985,20 @@
       }
       poseEvidence.push({ t: now, vel: vel, bodyVel: bodyVel, elbowDeg: elbowDeg, height: heightFrac, guard: framingState() });
       while (poseEvidence.length && poseEvidence[0].t < now - 3000) poseEvidence.shift();
-      poseSamples.push({ t: now, arm: trackedArmSide, wx: wrist.x, wy: wrist.y, elbowDeg: elbowDeg, vel: vel });
+      poseSamples.push({ t: now, arm: trackedArmSide, wx: wrist.x, wy: wrist.y, elbowDeg: elbowDeg, vel: vel, bodyVel: bodyVel });
       while (poseSamples.length && poseSamples[0].t < now - 900) poseSamples.shift();
       // Signature: wrist-velocity spike + elbow-arc sweep inside the window.
       var windowSamples = poseSamples.filter(function (s) { return now - s.t <= POSE_WINDOW_MS; });
-      var peakVel = 0, peakTime = now, minA = Infinity, maxA = -Infinity;
-      windowSamples.forEach(function (s) { if (s.vel > peakVel) { peakVel = s.vel; peakTime = s.t; } if (s.elbowDeg < minA) minA = s.elbowDeg; if (s.elbowDeg > maxA) maxA = s.elbowDeg; });
+      var peakVel = 0, peakBodyVel = 0, peakTime = now, minA = Infinity, maxA = -Infinity;
+      windowSamples.forEach(function (s) { if (s.vel > peakVel) { peakVel = s.vel; peakTime = s.t; } if (s.bodyVel && s.bodyVel > peakBodyVel) peakBodyVel = s.bodyVel; if (s.elbowDeg < minA) minA = s.elbowDeg; if (s.elbowDeg > maxA) maxA = s.elbowDeg; });
       currentElbowSweep = maxA === -Infinity ? 0 : (maxA - minA);
       var pct = Math.max(0, Math.min(100, (peakVel / (POSE_WRIST_VEL_SPIKE * 1.6)) * 100));
       els.poseMeterFill.style.width = pct.toFixed(0) + '%';
       els.poseMeter.setAttribute('aria-valuenow', String(Math.round(pct)));
-      els.poseMeterValue.textContent = 'Wrist ' + peakVel.toFixed(1) + '/s · elbow sweep ' + Math.round(currentElbowSweep) + '°';
+      els.poseMeterValue.textContent = 'Wrist ' + peakBodyVel.toFixed(1) + ' player-heights/s · elbow sweep ' + Math.round(currentElbowSweep) + '°';
       var wristConf = wrist.visibility != null ? wrist.visibility : 0.8;
       if (!trackedAnchor) return; // no flagged player yet — never auto-count
-      if (peakVel >= POSE_WRIST_VEL_SPIKE && currentElbowSweep >= POSE_ELBOW_SWEEP_DEG) {
+      if ((peakVel >= POSE_WRIST_VEL_SPIKE || peakBodyVel >= POSE_BODY_VEL_SPIKE) && currentElbowSweep >= POSE_ELBOW_SWEEP_DEG) {
         if (now < poseCooldownUntil) { logPose(peakTime, peakVel, currentElbowSweep, wristConf, false, 'rejected_cooldown'); return; }
         if (framingState() !== 'good') {
           poseCooldownUntil = now + POSE_COOLDOWN_MS;
@@ -2690,7 +2693,7 @@
         endTime: contactTime + timing.post, frames: preFrames.slice(), flagged: false
       });
       if (source === 'manual') {
-        showToast('Shot marked · corrected to contact');
+        showToast('Shot marked');
         setStatus('Saving 0.75 seconds after contact…');
       } else if (source === 'pose') {
         showToast('Pose stroke detected');
@@ -2779,12 +2782,13 @@
           if (targetThreshold >= median) targetThreshold = median * 0.8;
           audioMultiplier = Math.max(1.2, Math.min(6, Math.round((targetThreshold / Math.max(audioBaseline, 0.6)) * 10) / 10));
           var newThr = effectiveAudioThreshold();
+          var insufficient = median < audioBaseline * 1.5;
           els.calibrate.textContent = 'Recalibrate 5 hits';
-          els.calibrationCopy.textContent = 'Calibrated · median hit ' + median.toFixed(1) + ', room ' + audioBaseline.toFixed(1) + ' → bar now ' + newThr.toFixed(1) + ' (×' + audioMultiplier.toFixed(1) + '). Hits above ' + newThr.toFixed(1) + ' will now register — watch Live hit level cross the red marker.';
+          els.calibrationCopy.textContent = insufficient ? 'Hits not distinguishable from room noise · median hit ' + median.toFixed(1) + ', room ' + audioBaseline.toFixed(1) + '. Audio backup is unreliable here — move phone/mic closer to table; pose + manual still work.' : 'Calibrated · median hit ' + median.toFixed(1) + ', room ' + audioBaseline.toFixed(1) + ' → bar now ' + newThr.toFixed(1) + ' (×' + audioMultiplier.toFixed(1) + '). Hits above ' + newThr.toFixed(1) + ' will now register — watch Live hit level cross the red marker.';
           els.meterThreshold.style.left = Math.max(4, Math.min(96, newThr)) + '%';
           updateThresholdMarker();
-          logSettings('five_hit_calibration_completed');
-          setStatus('Calibration complete · audio bar ' + newThr.toFixed(1) + ' (was ~' + (audioBaseline * 6).toFixed(1) + ' at default ×6). Sound + motion coincidence is ready.');
+          logSettings(insufficient ? 'five_hit_calibration_insufficient_separation' : 'five_hit_calibration_completed');
+          setStatus(insufficient ? 'Calibration: hits too close to room noise — audio backup unreliable here.' : 'Calibration complete · audio bar ' + newThr.toFixed(1) + '. Sound + motion coincidence is ready.', insufficient);
           updateDetectorBanner();
         }
       }, 230);
