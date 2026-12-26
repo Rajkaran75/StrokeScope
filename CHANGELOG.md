@@ -2,6 +2,13 @@
 
 All notable changes to the app, newest first. Dates are Pacific.
 
+## 2026-12-26 — Step 5: sound detection removed (build 2026-12-26-step5-no-audio)
+
+- Raj decision: hall too loud. Microphone is no longer requested (getUserMedia audio:false); impact-sound toggle, live hit meter, audio source picker, 5-hit calibration, audio+motion coincidence, tap transients and audio telemetry removed.
+- Pose remains primary auto-marking; motion remains support telemetry only; manual marks unchanged (contact back-dated 350 ms, no audio snap).
+- Session log: audio_detector:false, motion-only telemetry/auto_marks, detection_report.motion_support.
+- Headless regression ALL PASS; iPhone retest is verification.
+
 ## 2026-12-26 — Step 4 geometry + honest audio (build 2026-12-26-step4)
 
 - Wrist speed and elbow angle now aspect-corrected (landscape horizontal motion was under-counted ~1.8x); pose can also fire on wrist speed in player-heights/s (>=3.2), distance-independent.

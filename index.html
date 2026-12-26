@@ -729,7 +729,7 @@
     <section class="intro" id="introSection" aria-labelledby="page-title">
       <div>
         <h1 id="page-title">Mark the shot.<br>Replay the moment.</h1>
-        <p>A courtside replay tool built for noisy training halls. Pose-gated detection now watches the tracked player&rsquo;s arm as the primary judge — sound and motion back it up, and the manual tap always overrides.</p>
+        <p>A courtside replay tool built for noisy training halls. Pose-gated detection watches the tracked player&rsquo;s arm as the primary judge — motion is support telemetry, and the manual tap always overrides. No microphone is used: hall sound is too loud to trust.</p>
       </div>
       <div class="quick-steps" aria-label="Quick start">
         <div class="step"><b>1 · Frame</b><span>Place the phone side-on and fit the player in the guide.</span></div>
@@ -890,30 +890,8 @@
               <div class="meter-label"><strong>Tracked-arm signal</strong><span id="poseMeterValue">No pose yet</span></div>
               <div class="meter" role="meter" aria-label="Tracked arm wrist velocity" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="poseMeter"><span id="poseMeterFill"></span></div>
             </div>
-            <div class="setting">
-              <div><strong>Noisy hall mode</strong><small>Manual marks lead; matched auto hits backfill</small></div>
-              <label class="switch"><input id="noisyHall" type="checkbox" checked aria-label="Noisy hall mode" /><span aria-hidden="true"></span></label>
-            </div>
-            <div class="setting">
-              <div><strong>Player motion</strong><small>Analyzes only the framed player region</small></div>
-              <label class="switch"><input id="motionDetect" type="checkbox" checked aria-label="Player motion detector" /><span aria-hidden="true"></span></label>
-            </div>
-            <div class="setting">
-              <div><strong>Impact sound</strong><small>Raw mic; must coincide within ±150 ms</small></div>
-              <label class="switch"><input id="audioDetect" type="checkbox" checked aria-label="Impact sound detector" /><span aria-hidden="true"></span></label>
-            </div>
-            <div class="meter-setting">
-              <div class="meter-label"><strong>Live hit level</strong><span id="meterValue">Mic off</span></div>
-              <div class="meter" role="meter" aria-label="Live microphone detection level" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="meterFill"></span><i id="meterThreshold"></i></div>
-            </div>
-            <div class="setting">
-              <div><strong>Audio source</strong><small>Choose a wired/table-side headset mic</small></div>
-              <select id="audioSource" aria-label="Audio source"><option value="">Default microphone</option></select>
-            </div>
-            <button class="calibrate-btn" id="calibrate" disabled>Calibrate with 5 hits</button>
-            <p class="calibration-copy" id="calibrationCopy">Tap calibrate, then press MARK SHOT along with five clean hits from this table. The bar is set to 70% of your median hit — below your hits, above room noise — and the new bar is shown here and on the meter.</p>
           </div>
-          <p class="accuracy-note"><strong>Display = detector — what changed.</strong> Before, the skeleton was drawn even when no player was locked, follow framing said &ldquo;following&rdquo; with nothing tracked, and the audio bar sat at ~10 while real hits measured ~2 — so the screen looked alive while nothing could fire. Now: <strong>green arm = the detector is using that skeleton; grey arm = seen only, not marking.</strong> A visible skeleton auto-locks to green after ~1 s (tap Track player to lock instantly). Follow framing only moves for a locked player. Calibration sets the audio bar to 70% of your median hit instead of a fixed ×6, and every tap&rsquo;s real audio level is logged even when it is below the bar. The banner under the video always states whether auto-marking is ON or OFF and why. <strong>Pose is primary:</strong> a stroke counts when the <em>tracked</em> player&rsquo;s wrist spikes while the elbow sweeps inside ~300–500 ms. <strong>Manual Mark is ground truth</strong> and is never removed. Pose runs fully on-device.</p>
+          <p class="accuracy-note"><strong>Display = detector.</strong> <strong>Green arm = detector using that skeleton; grey arm = seen only, not marking.</strong> A visible skeleton auto-locks after ~1 s (tap Track player to lock instantly). The banner states whether auto-marking is ON or OFF and why. <strong>Pose is primary:</strong> tracked wrist spike + elbow sweep inside ~300–500 ms. Motion is logged as support only. <strong>No sound detection and no microphone permission</strong> — removed Dec 26, 2026 because hall noise made hit sound unreliable. <strong>Manual Mark is ground truth.</strong> Pose runs fully on-device.</p>
           <p class="accuracy-note" style="margin-top:10px;"><strong>Auto-follow framing.</strong> Capture starts wide so lateral footwork stays in picture. Once a player is tracked, a smoothed digital crop follows their skeleton and keeps them centered — a deadband ignores small sways so the picture does not jitter, and nobody needs to re-aim the phone. If tracking is lost for over 1.5 seconds, framing falls back to the full frame. The follow state (<em>following</em> / <em>full-frame</em>) is recorded in the session log.</p>
           <p class="accuracy-note" style="margin-top:10px;"><strong>Frame-rate guard.</strong> Effective fps shows live on the video. If it stays under 24 fps for a few seconds, capture steps down once from 720p to 480p to recover smoothness and notes it on screen. If it is still under 24 fps at 480p, you will see a low-light hint — add light rather than raising resolution.</p>
         </section>
@@ -924,12 +902,12 @@
             <span class="count" id="reportCount">No taps yet</span>
           </div>
           <p class="export-copy">Your manual taps are ground truth. An automatic detection matches a tapped shot when it lands within <strong>±500&nbsp;ms</strong> of the tap&rsquo;s contact time. Detections with no nearby tap are <strong>unmatched</strong> — never &ldquo;false&rdquo;: in a fast rally you won&rsquo;t tap every shot, so an unmatched detection may be a real shot you skipped. Computed on this device; nothing uploads.</p>
-          <div id="reportBody"><p class="report-empty">No manual taps yet this session. Once you tap shots, this report compares them against the pose and audio+motion detectors automatically.</p></div>
+          <div id="reportBody"><p class="report-empty">No manual taps yet this session. Once you tap shots, this report compares them against the pose detector automatically.</p></div>
         </section>
 
         <section class="panel" aria-labelledby="export-title">
           <div class="panel-head"><h2 id="export-title">Session export</h2></div>
-          <p class="export-copy">Numbers only—no video, no pose frames. Includes settings, detector firings and decisions, pose-gated marks (logged distinctly as <em>pose_marks</em>), manual marks and flags, the auto-follow window state and its <em>follow_events</em> transitions, the full <em>detection_report</em> comparison (per-detector caught / missed / unmatched, with every tap&rsquo;s match status), plus audio and motion telemetry sampled at about 10 Hz.</p>
+          <p class="export-copy">Numbers only—no video, no pose frames. Includes settings, detector firings and decisions, pose-gated marks (logged distinctly as <em>pose_marks</em>), manual marks and flags, the auto-follow window state and its <em>follow_events</em> transitions, the full <em>detection_report</em> comparison (per-detector caught / missed / unmatched, with every tap&rsquo;s match status), plus motion telemetry sampled at about 10 Hz.</p>
           <div class="export-actions">
             <button class="primary" id="exportSession" disabled>Export session log</button>
             <button class="secondary" id="copySession" disabled>Copy for chat</button>
@@ -938,7 +916,7 @@
         </section>
       </aside>
     </section>
-    <p class="session-note"><strong>Before filming:</strong> get the venue and coach’s permission when other players may appear. Video and microphone analysis stay on this device. Up to eight pinned shot clips remain available until this page closes or reloads.</p>
+    <p class="session-note"><strong>Before filming:</strong> get the venue and coach’s permission when other players may appear. Video analysis stays on this device. Up to eight pinned shot clips remain available until this page closes or reloads.</p>
   </main>
 
   <!-- Fullscreen replay overlay (2026-12-12 redo). The replay canvas is
@@ -1000,12 +978,7 @@
       playText: document.getElementById('playText'), playIcon: document.getElementById('playIcon'),
       restart: document.getElementById('restart'), stepBack: document.getElementById('stepBack'),
       stepFwd: document.getElementById('stepFwd'), loopContact: document.getElementById('loopContact'),
-      noisyHall: document.getElementById('noisyHall'),
-      motionDetect: document.getElementById('motionDetect'), audioDetect: document.getElementById('audioDetect'),
-      audioSource: document.getElementById('audioSource'), calibrate: document.getElementById('calibrate'),
-      calibrationCopy: document.getElementById('calibrationCopy'), meter: document.querySelector('.meter'),
-      meterFill: document.getElementById('meterFill'), meterThreshold: document.getElementById('meterThreshold'),
-      meterValue: document.getElementById('meterValue'), clipList: document.getElementById('clipList'),
+      motionDetect: document.getElementById('motionDetect'), clipList: document.getElementById('clipList'),
       exportSession: document.getElementById('exportSession'), copySession: document.getElementById('copySession'),
       exportStatus: document.getElementById('exportStatus'),
       fpsBadge: document.getElementById('fpsBadge'), fpsValue: document.getElementById('fpsValue'),
@@ -1030,7 +1003,7 @@
     var facingMode = 'user';
     var captureTimer = null;
     var captureBusy = false;
-    var APP_BUILD = '2026-12-26-step4';
+    var APP_BUILD = '2026-12-26-step5-no-audio';
     var frameRate = 30;
     var effectiveFrameRate = 15;
     var frameIntervalEMA = 0;
@@ -1042,23 +1015,9 @@
     var previousPixels = null;
     var lastMotionAt = 0;
     var motionArmed = true;
-    var audioArmed = true;
     var autoCooldownUntil = 0;
     var motionEvents = [];
-    var audioEvents = [];
-    var audioHistory = [];
-    var audioContext = null;
-    var analyser = null;
-    var audioLoopId = 0;
-    var audioBaseline = 2;
-    var audioThreshold = 22;
-    var audioMultiplier = 6;
     var lastManualTapAt = 0;
-    var tapTransients = [];
-    var lastTapLoggedAt = 0;
-    var currentAudioLevel = 0;
-    var calibrationRemaining = 0;
-    var calibrationSamples = [];
     var replayFrames = [];
     var replaySegments = [];
     var replaySegmentIndex = 0; // one shot at a time: current segment, never auto-advances
@@ -1117,7 +1076,6 @@
     var playerHeightFrac = 0;            // EMA of tracked player bbox height fraction
     var playerBboxEma = null;            // EMA of tracked player bbox {xMin,xMax,yMin,yMax,coreVisible}
     var playerHeightSeenAt = 0;
-    var recentTapAudioLevels = []; // peak audio level measured at each manual tap (for honest threshold check)
     var lastBannerUpdateAt = 0;
     // Auto-follow framing — smoothed digital crop on the tracked skeleton
     var FOLLOW_SCALE = 0.82;             // crop width as fraction of full frame (wider than a tight guide crop)
@@ -1331,9 +1289,7 @@
     }
 
     function detectionMode() {
-      if (els.poseDetect.checked && poseReady) return trackedAnchor ? 'pose_gated_primary_audio_motion_support_manual_override' : 'pose_gated_awaiting_player_track_audio_motion_support';
-      if (els.motionDetect.checked && els.audioDetect.checked) return els.noisyHall.checked ? 'audio_motion_coincidence_manual_priority' : 'audio_motion_coincidence';
-      if (els.audioDetect.checked) return 'audio_monitor_manual_marks';
+      if (els.poseDetect.checked && poseReady) return trackedAnchor ? 'pose_gated_primary_motion_support_manual_override' : 'pose_gated_awaiting_player_track_motion_support';
       if (els.motionDetect.checked) return 'motion_monitor_manual_marks';
       return 'manual_only';
     }
@@ -1352,18 +1308,11 @@
 
     function currentSettings() {
       var videoTrack = stream && stream.getVideoTracks ? stream.getVideoTracks()[0] : null;
-      var audioTrack = stream && stream.getAudioTracks ? stream.getAudioTracks()[0] : null;
       var videoSettings = videoTrack && videoTrack.getSettings ? videoTrack.getSettings() : {};
       return {
         app_build: APP_BUILD,
         detection_mode: detectionMode(),
-        sensitivity: {
-          audio_threshold_0_100: rounded(effectiveAudioThreshold()),
-          audio_threshold_multiplier: rounded(audioMultiplier),
-          adaptive_audio_baseline_0_100: rounded(audioBaseline),
-          motion_threshold: rounded(motionThreshold())
-        },
-        microphone: audioTrack ? (audioTrack.label || selectedOptionText(els.audioSource) || 'Default microphone') : (selectedOptionText(els.audioSource) || 'Default microphone'),
+        sensitivity: { motion_threshold: rounded(motionThreshold()) },
         camera: {
           label: videoTrack ? (videoTrack.label || 'Camera') : 'Camera unavailable',
           facing: videoSettings.facingMode || facingMode,
@@ -1373,8 +1322,7 @@
           frame_rate_effective: rounded(effectiveFrameRate),
           frame_rate_delivered_by_camera: rounded(cameraFps)
         },
-        noisy_hall: els.noisyHall.checked,
-        audio_detector: els.audioDetect.checked,
+        audio_detector: false,
         motion_detector: els.motionDetect.checked,
         fps_guard: {
           threshold_fps: FPS_LOW_THRESHOLD,
@@ -1405,23 +1353,10 @@
       sessionEvents.settingsChanges.push({ t_ms: elapsedMs(performance.now()), reason: reason, settings: currentSettings() });
     }
 
-    function effectiveAudioThreshold() { return audioBaseline * audioMultiplier; }
-
-    function confidenceScores(audioScore, motionScore) {
-      var audioLimit = effectiveAudioThreshold();
-      var audioConfidence = audioScore === null || typeof audioScore === 'undefined' ? null : Math.max(0, Math.min(1, audioScore / (audioLimit * 2)));
-      var motionConfidence = motionScore === null || typeof motionScore === 'undefined' ? null : Math.max(0, Math.min(1, motionScore / (motionThreshold() * 2)));
-      var coincidenceConfidence = audioConfidence === null || motionConfidence === null ? null : Math.sqrt(audioConfidence * motionConfidence);
-      return [rounded(audioConfidence), rounded(motionConfidence), rounded(coincidenceConfidence)];
-    }
-
-    function logAuto(time, detector, audioScore, motionScore, kept, dedup) {
+    function logAuto(time, detector, motionScore, kept, dedup) {
       if (sessionStartEpoch === null) return;
-      var confidence = confidenceScores(audioScore, motionScore);
-      sessionEvents.autoMarks.push([
-        elapsedMs(time), detector, rounded(audioScore), rounded(motionScore),
-        confidence[0], confidence[1], confidence[2], kept, dedup
-      ]);
+      var motionConfidence = motionScore === null || typeof motionScore === 'undefined' ? null : Math.max(0, Math.min(1, motionScore / (motionThreshold() * 2)));
+      sessionEvents.autoMarks.push([elapsedMs(time), detector, rounded(motionScore), rounded(motionConfidence), kept, dedup]);
       renderDetectionReport();
     }
 
@@ -1460,12 +1395,7 @@
           .filter(function (row) { return row[6] || row[7] === 'rejected_duplicate_500ms'; })
           .map(function (row) { return row[0]; }).sort(function (a, b) { return a - b; });
       }
-      // Audio+motion detector = kept-or-fired coincidence marks only; single-detector
-      // 'detector_only' rows are sub-detector firings, not detections of this detector.
-      return sessionEvents.autoMarks
-        .filter(function (row) { return row[1] === 'coincidence' && (row[7] || row[8] === 'rejected_duplicate_500ms'); })
-        .map(function (row) { return row[0]; })
-        .sort(function (a, b) { return a - b; });
+      return [];
     }
 
     function matchDetections(taps, detections) {
@@ -1507,19 +1437,19 @@
     function computeDetectionReport() {
       var taps = groundTruthTaps();
       var pose = matchDetections(taps, detectorTimes('pose'));
-      var audioMotion = matchDetections(taps, detectorTimes('audio_motion'));
+      var motion = matchDetections(taps, detectorTimes('motion'));
       var caughtByEither = 0;
       taps.forEach(function (tap, i) {
-        if (pose.taps[i].status === 'caught' || audioMotion.taps[i].status === 'caught') caughtByEither += 1;
+        if (pose.taps[i].status === 'caught' || motion.taps[i].status === 'caught') caughtByEither += 1;
       });
       return {
         match_window_ms: MATCH_WINDOW_MS,
-        ground_truth: 'all manual_mark contact times (merged taps included; taps within 400 ms of the previous tap count once); kept or merged detections earn credit; contact times (back-dated 350 ms or snapped to audio onset)',
+        ground_truth: 'all manual_mark contact times (merged taps included; taps within 400 ms of the previous tap count once); kept or merged detections earn credit; contact times back-dated 350 ms',
         tapped_shots: taps.length,
         caught_by_either_detector: caughtByEither,
         detectors: {
           pose_gated: pose,
-          audio_motion: audioMotion
+          motion_support: motion
         },
         terminology: 'An automatic detection with no manual tap within ±500 ms is "unmatched", never a false alarm: untapped shots may be real shots the coach did not tap.'
       };
@@ -1545,13 +1475,13 @@
       if (!report.tapped_shots) {
         var empty = document.createElement('p');
         empty.className = 'report-empty';
-        empty.textContent = 'No manual taps yet this session. Once you tap shots, this report compares them against the pose and audio+motion detectors automatically.';
+        empty.textContent = 'No manual taps yet this session. Once you tap shots, this report compares them against the pose detector automatically.';
         els.reportBody.appendChild(empty);
         return;
       }
       var groups = [
         { label: 'Pose-gated', data: report.detectors.pose_gated },
-        { label: 'Audio + motion', data: report.detectors.audio_motion }
+        { label: 'Motion support (telemetry only)', data: report.detectors.motion_support }
       ];
       groups.forEach(function (group) {
         var d = group.data;
@@ -1719,7 +1649,7 @@
     function framingState() {
       if (!trackedAnchor) return 'no-lock';
       // Fail closed: no fresh pose evidence (no bbox, zero height, or pose
-      // lost) is never 'good' — audio+motion must not pin during pose loss.
+      // lost) is never 'good' — auto-marks must not pin during pose loss.
       if (!playerBboxEma || !(playerHeightFrac > 0)) return 'no-lock';
       if (!poseLastSeenAt || performance.now() - poseLastSeenAt > 1000) return 'no-lock';
       var b = playerBboxEma;
@@ -1767,12 +1697,7 @@
       }
       var poseOn = els.poseDetect.checked && poseReady && !poseFailed;
       var poseSeeing = !!poseLandmarks;
-      var audioThr = effectiveAudioThreshold();
-      var hitMed = medianOf(recentTapAudioLevels);
-      var audioTooHigh = hitMed !== null && hitMed < audioThr;
-      // Pose is the primary path. Audio+motion is the backup path.
       var poseArmed = poseOn && !!trackedAnchor;
-      var backupReady = els.audioDetect.checked && els.motionDetect.checked && !audioTooHigh;
       if (poseArmed && framingState() !== 'good') {
         var fs = framingState();
         banner.className = 'detector-banner warn'; banner.hidden = false;
@@ -1794,8 +1719,7 @@
       if (poseArmed) {
         banner.className = 'detector-banner on'; banner.hidden = false;
         if (strong) strong.textContent = 'Auto-marking ON · pose';
-        var extra = audioTooHigh ? ' Audio backup is still too quiet (hits ~' + hitMed.toFixed(1) + ' vs bar ' + audioThr.toFixed(1) + ') — recalibrate 5 hits to fix the backup. Pose marking is working.' : ' Pose is using the green arm you see. Audio bar ' + audioThr.toFixed(1) + (hitMed !== null ? ', recent hits ~' + hitMed.toFixed(1) : '') + '.';
-        textEl.textContent = 'Tracking the ' + trackedArmSide + ' arm. The green skeleton IS the detector input — if the arm turns grey, marking has stopped.' + extra;
+        textEl.textContent = 'Tracking the ' + trackedArmSide + ' arm. The green skeleton IS the detector input — if the arm turns grey, marking has stopped. Motion is support telemetry only; no microphone is used.';
         return;
       }
       if (poseOn && poseSeeing && !trackedAnchor) {
@@ -1808,19 +1732,18 @@
         banner.className = 'detector-banner off'; banner.hidden = false;
         if (strong) strong.textContent = 'Auto-marking OFF · pose';
         var why = poseFailed ? 'Pose failed to load on this device.' : (!els.poseDetect.checked ? 'Pose detection is switched off above.' : 'Pose is still loading.');
-        var backup = backupReady ? ' Audio + motion backup is ready (bar ' + audioThr.toFixed(1) + ').' : (audioTooHigh ? ' Audio backup also blocked: hits ~' + hitMed.toFixed(1) + ' never reach the bar ' + audioThr.toFixed(1) + ' — tap Calibrate with 5 hits.' : ' Audio + motion backup needs both toggles on.');
-        textEl.textContent = why + backup + ' Manual MARK SHOT always works.';
+        textEl.textContent = why + ' Motion support and manual MARK SHOT still work; no microphone is used.';
         return;
       }
       // Pose ready but no skeleton visible at all
       banner.className = 'detector-banner off'; banner.hidden = false;
       if (strong) strong.textContent = 'No player locked — tap player';
-      textEl.textContent = 'Pose is ready but sees no player yet, so nothing can be marked automatically. Step into the guide. ' + (audioTooHigh ? 'Also: audio hits ~' + hitMed.toFixed(1) + ' are below the bar ' + audioThr.toFixed(1) + ' — recalibrate.' : 'Audio bar is ' + audioThr.toFixed(1) + '.') + ' Manual marks always work.';
+      textEl.textContent = 'Pose is ready but sees no player yet, so nothing can be marked automatically. Step into the guide. Manual marks always work.';
     }
 
     function updatePoseUi(message) {
-      if (!els.poseDetect.checked) { setPoseBadge('', 'Pose · off'); els.poseStatus.textContent = 'Pose-gated detection is off. Audio + motion coincidence and manual marks still work.'; updateDetectorBanner(); return; }
-      if (poseFailed) { setPoseBadge('unavailable', 'Pose · unavailable'); els.poseStatus.textContent = 'Pose model could not load on this device/browser — nothing is blocked: audio + motion and manual marks still work exactly as before.'; updateDetectorBanner(); return; }
+      if (!els.poseDetect.checked) { setPoseBadge('', 'Pose · off'); els.poseStatus.textContent = 'Pose-gated detection is off. Motion support telemetry and manual marks still work.'; updateDetectorBanner(); return; }
+      if (poseFailed) { setPoseBadge('unavailable', 'Pose · unavailable'); els.poseStatus.textContent = 'Pose model could not load on this device/browser — motion support telemetry and manual marks still work.'; updateDetectorBanner(); return; }
       if (!poseReady) { setPoseBadge('', 'Pose · loading…'); if (message) els.poseStatus.textContent = message; updateDetectorBanner(); return; }
       if (poseFlagMode) { setPoseBadge('awaiting', 'Pose · tap your player'); els.poseStatus.textContent = 'Flag mode: tap your player on the video. Only that player will be tracked. Grey skeleton = seen but not yet locked.'; updateDetectorBanner(); return; }
       if (trackedAnchor) { setPoseBadge('locked', 'Pose · tracking · detector ON'); els.poseStatus.textContent = message || ('Tracking your player (' + trackedArmSide + ' arm) — green arm on screen IS the detector input. Pose is the primary judge; other players are ignored. Tap Track player to re-flag.'); updateDetectorBanner(); return; }
@@ -2135,7 +2058,7 @@
     function maybeSampleTelemetry(now) {
       if (sessionStartEpoch === null || now - lastTelemetryAt < 100) return;
       lastTelemetryAt = now;
-      sessionEvents.telemetry.push([elapsedMs(now), rounded(currentAudioLevel), rounded(currentMotionLevel)]);
+      sessionEvents.telemetry.push([elapsedMs(now), rounded(currentMotionLevel)]);
     }
 
     function buildSessionLog() {
@@ -2149,22 +2072,20 @@
           duration_ms: duration,
           settings_used: currentSettings(),
           follow_window_state: followState === 'following' ? 'following' : 'full-frame',
-          confidence_method: 'Each detector score is normalized against twice its active threshold (0–1); coincidence confidence is the geometric mean of audio and motion confidence. Pose marks are logged separately in pose_marks: wrist velocity (normalized units/s), elbow sweep (degrees) and window (ms) for the tracked arm only.'
+          confidence_method: 'Motion confidence is normalized against twice its threshold (0–1). Pose marks are logged separately in pose_marks. No audio detection: microphone is not requested.'
         },
         columns: {
-          auto_marks: ['t_ms', 'detector', 'audio_onset_strength', 'motion_magnitude', 'audio_confidence_0_1', 'motion_confidence_0_1', 'coincidence_confidence_0_1', 'kept', 'dedup_result'],
+          auto_marks: ['t_ms', 'detector', 'motion_magnitude', 'motion_confidence_0_1', 'kept', 'dedup_result'],
           pose_marks: ['t_ms', 'arm_side', 'wrist_velocity_per_s', 'elbow_sweep_deg', 'window_ms', 'pose_confidence_0_1', 'kept', 'dedup_result', 'follow_window_state'],
           manual_events: ['t_ms', 'type', 'contact_t_ms_or_target', 'kept', 'dedup_result', 'contact_method', 'target_shot'],
-          telemetry: ['t_ms', 'audio_onset_strength', 'motion_magnitude'],
+          telemetry: ['t_ms', 'motion_magnitude'],
           pose_evidence_per_tap: ['contact_t_ms', 'pose_samples_within_400ms', 'peak_wrist_velocity_normalized_per_s', 'peak_wrist_velocity_player_heights_per_s', 'elbow_range_deg', 'player_height_pct', 'framing_state'],
-          tap_transients: ['t_ms', 'audio_level'],
           follow_events: ['t_ms', 'state', 'center_x', 'center_y', 'crop_scale']
         },
         auto_marks: sessionEvents.autoMarks,
         pose_marks: sessionEvents.poseMarks,
         detection_report: computeDetectionReport(),
         manual_events: sessionEvents.manualEvents,
-        tap_transients: tapTransients,
         detector_telemetry_approx_10hz: sessionEvents.telemetry,
         pose_evidence_per_tap: sessionEvents.tapEvidence,
         follow_events: followEvents,
@@ -2228,11 +2149,6 @@
 
     function motionThreshold() { return 10.5; }
     function clipTiming() { return { pre: 1500, post: 750, total: 2250 }; }
-
-    function updateThresholdMarker() {
-      els.meterThreshold.style.left = Math.max(4, Math.min(96, effectiveAudioThreshold())) + '%';
-      els.meter.setAttribute('aria-valuenow', String(Math.round(currentAudioLevel)));
-    }
 
     /* Fullscreen replay (2026-12-12 redo) — presentation only.
        The previous stage-aspect + page-chrome-fade fix failed on Raj's
@@ -2343,61 +2259,25 @@
       exitFlagMode();
       var pctx = els.poseCanvas.getContext('2d');
       if (pctx) pctx.clearRect(0, 0, els.poseCanvas.width, els.poseCanvas.height);
-      if (audioLoopId) cancelAnimationFrame(audioLoopId);
-      audioLoopId = 0;
-      if (audioContext) { audioContext.close().catch(function () {}); audioContext = null; }
-      analyser = null;
       if (stream) stream.getTracks().forEach(function (track) { track.stop(); });
       stream = null;
       var introEl2 = document.getElementById('introSection'); if (introEl2) introEl2.hidden = false;
       playerHeightFrac = 0; playerHeightSeenAt = 0; playerBboxEma = null;
       els.camera.srcObject = null;
-      els.meterFill.style.width = '0%';
-      els.meterValue.textContent = 'Mic off';
     }
 
     function cameraErrorMessage(err) {
-      if (!window.isSecureContext) return 'Camera and raw microphone access need a secure HTTPS page.';
+      if (!window.isSecureContext) return 'Camera access needs a secure HTTPS page.';
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'This browser does not support camera capture.';
-      if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) return 'Camera or microphone access was blocked. Allow both permissions, then try again.';
-      if (err && err.name === 'NotFoundError') return 'A camera or microphone was not found on this device.';
-      if (err && err.name === 'NotReadableError') return 'The camera or microphone is busy in another app. Close it there, then try again.';
-      return 'Capture could not start. Check camera and microphone permissions, then try again.';
-    }
-
-    function audioConstraints() {
-      var raw = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
-      if (els.audioSource.value) raw.deviceId = { exact: els.audioSource.value };
-      return raw;
-    }
-
-    async function populateAudioSources() {
-      if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
-      try {
-        var selected = els.audioSource.value;
-        var devices = await navigator.mediaDevices.enumerateDevices();
-        var inputs = devices.filter(function (device) { return device.kind === 'audioinput'; });
-        els.audioSource.innerHTML = '';
-        inputs.forEach(function (device, index) {
-          var option = document.createElement('option');
-          option.value = device.deviceId;
-          option.textContent = device.label || ('Microphone ' + (index + 1));
-          els.audioSource.appendChild(option);
-        });
-        if (!inputs.length) {
-          var fallback = document.createElement('option');
-          fallback.value = '';
-          fallback.textContent = 'Default microphone';
-          els.audioSource.appendChild(fallback);
-        } else if (selected && inputs.some(function (d) { return d.deviceId === selected; })) {
-          els.audioSource.value = selected;
-        }
-      } catch (err) {}
+      if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError')) return 'Camera access was blocked. Allow camera permission, then try again.';
+      if (err && err.name === 'NotFoundError') return 'A camera was not found on this device.';
+      if (err && err.name === 'NotReadableError') return 'The camera is busy in another app. Close it there, then try again.';
+      return 'Capture could not start. Check camera permission, then try again.';
     }
 
     async function startCamera() {
       stopStream();
-      setStatus('Starting camera and raw microphone…');
+      setStatus('Starting camera…');
       els.startCamera.disabled = true;
       try {
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('unsupported');
@@ -2408,13 +2288,11 @@
             aspectRatio: { ideal: 16 / 9 },
             frameRate: { ideal: 60, min: 15 }
           },
-          audio: audioConstraints()
+          audio: false
         });
         els.camera.srcObject = stream;
         await els.camera.play();
         ensureSession(performance.now());
-        await setupAudioAnalysis();
-        await populateAudioSources();
         els.camera.classList.toggle('environment', facingMode === 'environment');
         els.emptyState.hidden = true;
         var introEl = document.getElementById('introSection'); if (introEl) introEl.hidden = true; // reclaim screen once live
@@ -2422,14 +2300,13 @@
         els.markStroke.disabled = false;
         els.flagMoment.disabled = false;
         els.flipCamera.disabled = false;
-        els.calibrate.disabled = false;
         els.trackPlayer.disabled = false;
         requestWakeLock();
         watchCameraFps();
         // Reset pose + follow state for the new capture
         trackedAnchor = null; // an old lock must not attach to whoever stands there now
         poseSamples = []; poseSamplesByArm = {}; poseLandmarks = null; poseLastSeenAt = 0; poseIgnoredCount = 0;
-        poseVisibleSince = 0; poseVisibleCentroid = null; recentTapAudioLevels = [];
+        poseVisibleSince = 0; poseVisibleCentroid = null;
         followState = 'full-frame'; followCenter = { x: 0.5, y: 0.5 }; followScale = 1;
         followEvents = [[0, 'full-frame', 0.5, 0.5, 1]];
         els.camera.style.transform = '';
@@ -2440,10 +2317,7 @@
         rollingFrames = [];
         pendingShots = [];
         motionEvents = [];
-        audioEvents = [];
-        tapTransients = [];
         lastManualTapAt = 0;
-        lastTapLoggedAt = 0;
         frameIntervalEMA = 0;
         lastCaptureTime = 0;
         effectiveFrameRate = 15;
@@ -2452,7 +2326,7 @@
         updateFpsBadge(0);
         captureTimer = setInterval(captureFrame, 33);
         logSettings('capture_started');
-        setStatus('Live · frame wide, then Track player and tap your player. Pose is the primary judge; calibrate five hits for the audio backup.');
+        setStatus('Live · frame wide, then Track player and tap your player. Pose is the primary judge; motion is support telemetry; no microphone is used.');
       } catch (err) {
         stream = null;
         els.emptyState.hidden = false;
@@ -2462,128 +2336,17 @@
       }
     }
 
-    async function setupAudioAnalysis() {
-      var AudioCtx = window.AudioContext || window.webkitAudioContext;
-      if (!AudioCtx) throw new Error('audio unsupported');
-      audioContext = new AudioCtx();
-      if (audioContext.state === 'suspended') await audioContext.resume();
-      analyser = audioContext.createAnalyser();
-      analyser.fftSize = 1024;
-      analyser.smoothingTimeConstant = 0.05;
-      var source = audioContext.createMediaStreamSource(stream);
-      source.connect(analyser);
-      var data = new Float32Array(analyser.fftSize);
-      function loop() {
-        if (!analyser) return;
-        analyser.getFloatTimeDomainData(data);
-        var peak = 0;
-        var sum = 0;
-        for (var i = 0; i < data.length; i++) {
-          var absolute = Math.abs(data[i]);
-          if (absolute > peak) peak = absolute;
-          sum += data[i] * data[i];
-        }
-        var rms = Math.sqrt(sum / data.length);
-        currentAudioLevel = Math.min(100, Math.max(0, (peak * 115) + (rms * 45)));
-        // Baseline tracks room noise only. The old update folded every hit into
-        // the baseline, so rallies slowly pushed the bar up and hits fell further
-        // below it. Loud samples (likely hits) no longer raise the baseline.
-        if (currentAudioLevel < audioBaseline * 1.9 + 1.5) {
-          audioBaseline = (audioBaseline * .985) + (currentAudioLevel * .015);
-        } else {
-          audioBaseline = (audioBaseline * .999) + (currentAudioLevel * .001);
-        }
-        audioBaseline = Math.max(0.6, Math.min(4.5, audioBaseline));
-        var now = performance.now();
-        audioHistory.push({ time: now, level: currentAudioLevel });
-        while (audioHistory.length && audioHistory[0].time < now - 1200) audioHistory.shift();
-        els.meterFill.style.width = currentAudioLevel.toFixed(1) + '%';
-        els.meterValue.textContent = Math.round(currentAudioLevel) + ' / 100';
-        updateThresholdMarker();
-        updateFpsBadge(now);
-        maybeSampleTelemetry(now);
-        var effT = effectiveAudioThreshold();
-        // Tap transients record the REAL level at a manual tap, even when it is
-        // below the bar. The old code only logged taps that already crossed the
-        // bar, so quiet-but-real hits left tap_transients empty and calibration
-        // looked like it never happened. Peak in the tap window is sampled by
-        // collectCalibrationSample/markManual from audioHistory; here we log any
-        // tap-window peak immediately so the export always shows the evidence.
-        if (now - lastManualTapAt <= 250 && lastManualTapAt > 0 && lastTapLoggedAt !== lastManualTapAt && currentAudioLevel >= 1.0) {
-          // Defer to the 230 ms sampler for the true peak; just mark that audio existed.
-          // (Sampler pushes the max; this branch keeps very short taps from vanishing.)
-          if (currentAudioLevel >= effT) {
-            tapTransients.push([elapsedMs(now), rounded(currentAudioLevel)]);
-            lastTapLoggedAt = lastManualTapAt;
-          }
-        }
-        if (currentAudioLevel < effT * .55) audioArmed = true;
-        if (els.audioDetect.checked && audioArmed && currentAudioLevel >= effT && (now - lastManualTapAt > 200)) {
-          audioArmed = false;
-          queueAudioEvent(now, currentAudioLevel);
-        }
-        audioLoopId = requestAnimationFrame(loop);
-      }
-      loop();
-    }
-
     async function flipCamera() {
       facingMode = facingMode === 'user' ? 'environment' : 'user';
       await startCamera();
     }
 
-    function pruneEvents(now) {
-      motionEvents = motionEvents.filter(function (event) { return now - event.time <= 500; });
-      audioEvents = audioEvents.filter(function (event) { return now - event.time <= 500; });
-    }
-
-    function queueAudioEvent(time, level) {
-      setTimeout(function () {
-        if (!stream || !els.audioDetect.checked) return;
-        if (Math.abs(lastManualTapAt - time) <= 200) {
-          var transientTime = elapsedMs(time);
-          var alreadyLogged = tapTransients.some(function (entry) { return Math.abs(entry[0] - transientTime) <= 20; });
-          if (!alreadyLogged) tapTransients.push([transientTime, rounded(level)]);
-          return;
-        }
-        registerAudioEvent(time, level);
-      }, 225);
-    }
-
-    function registerAudioEvent(time, level) {
-      audioEvents.push({ time: time, level: level });
-      logAuto(time, 'audio', level, null, false, 'detector_only');
-      pruneEvents(time);
-      tryCoincidence('audio', time);
-    }
+    function pruneEvents(now) { motionEvents = motionEvents.filter(function (event) { return now - event.time <= 500; }); }
 
     function registerMotionEvent(time, score) {
       motionEvents.push({ time: time, score: score });
-      logAuto(time, 'motion', null, score, false, 'detector_only');
+      logAuto(time, 'motion', score, false, 'detector_only');
       pruneEvents(time);
-      tryCoincidence('motion', time);
-    }
-
-    function tryCoincidence(kind, time) {
-      if (!els.motionDetect.checked || !els.audioDetect.checked) return;
-      var counterparts = kind === 'audio' ? motionEvents : audioEvents;
-      var match = counterparts.find(function (event) { return Math.abs(event.time - time) <= 150; });
-      if (!match) return;
-      var audioEvent = kind === 'audio' ? audioEvents[audioEvents.length - 1] : match;
-      var motionEvent = kind === 'motion' ? motionEvents[motionEvents.length - 1] : match;
-      var contactTime = Math.round((time + match.time) / 2);
-      if (time < autoCooldownUntil) {
-        logAuto(contactTime, 'coincidence', audioEvent && audioEvent.level, motionEvent && motionEvent.score, false, 'rejected_cooldown');
-        return;
-      }
-      var guard = framingState();
-      if (guard !== 'good') {
-        logAuto(contactTime, 'coincidence', audioEvent && audioEvent.level, motionEvent && motionEvent.score, false, guardRejectReason(guard));
-        return;
-      }
-      autoCooldownUntil = time + 500;
-      var result = recordShotAt(contactTime, 'auto');
-      logAuto(contactTime, 'coincidence', audioEvent && audioEvent.level, motionEvent && motionEvent.score, !!(result && result.kept), result ? result.dedup : 'not_recorded');
     }
 
     function analyzeMotion(now) {
@@ -2627,6 +2390,8 @@
       }
       lastCaptureTime = now;
       checkFpsGuard(now);
+      updateFpsBadge(now);
+      maybeSampleTelemetry(now);
       try {
         analyzeMotion(now);
         var sourceW = els.camera.videoWidth || 1280;
@@ -2698,8 +2463,6 @@
       } else if (source === 'pose') {
         showToast('Pose stroke detected');
         setStatus('Pose stroke detected · saving 0.75 seconds after contact…');
-      } else if (!els.noisyHall.checked) {
-        showToast('Sound + motion matched');
       }
       return { kept: true, dedup: 'kept_unique', target: shotSequence };
     }
@@ -2710,13 +2473,6 @@
       lastManualTapAt = tapTime;
       var contactTime = tapTime - 350;
       var contactMethod = 'backdate_350ms';
-      var snapThreshold = effectiveAudioThreshold();
-      var bestEntry = null;
-      for (var i = 0; i < audioHistory.length; i++) {
-        var entry = audioHistory[i];
-        if (entry.time <= tapTime && entry.time >= tapTime - 600 && entry.level >= snapThreshold && (!bestEntry || entry.level > bestEntry.level)) bestEntry = entry;
-      }
-      if (bestEntry) { contactTime = bestEntry.time; contactMethod = 'snapped_audio_onset'; }
       var result = recordShotAt(contactTime, 'manual');
       logPoseEvidence(contactTime);
       if (result.kept && framingState() !== 'good') {
@@ -2726,24 +2482,6 @@
         elapsedMs(tapTime), 'manual_mark', elapsedMs(contactTime), !!result.kept, result.dedup, contactMethod, result.target == null ? null : result.target
       ]);
       renderDetectionReport();
-      if (calibrationRemaining > 0) collectCalibrationSample(tapTime);
-      else {
-        // Outside calibration, still measure the tap's true audio peak so the
-        // banner can honestly say "hits ~X vs bar Y" instead of guessing.
-        setTimeout(function () {
-          var near = audioHistory.filter(function (e) { return Math.abs(e.time - tapTime) <= 220; });
-          var pk = near.reduce(function (m, e) { return Math.max(m, e.level); }, 0);
-          if (pk > 0) {
-            recentTapAudioLevels.push(pk);
-            if (recentTapAudioLevels.length > 12) recentTapAudioLevels.shift();
-            // Record evidence in the export even for non-calibration taps.
-            if (!tapTransients.some(function (en) { return Math.abs(en[0] - elapsedMs(tapTime)) <= 30; })) {
-              tapTransients.push([elapsedMs(tapTime), rounded(pk)]);
-            }
-            updateDetectorBanner();
-          }
-        }, 240);
-      }
     }
 
     function flagMoment() {
@@ -2756,55 +2494,6 @@
       showToast(target ? 'Latest shot flagged' : 'Moment flagged in session log');
     }
 
-    function collectCalibrationSample(tapTime) {
-      setTimeout(function () {
-        var nearby = audioHistory.filter(function (entry) { return Math.abs(entry.time - tapTime) <= 220; });
-        var sample = nearby.reduce(function (max, entry) { return Math.max(max, entry.level); }, currentAudioLevel);
-        calibrationSamples.push(sample);
-        recentTapAudioLevels.push(sample);
-        // Always record the tap's real audio level as evidence, whatever the bar was.
-        tapTransients.push([elapsedMs(tapTime), rounded(sample)]);
-        lastTapLoggedAt = tapTime;
-        calibrationRemaining -= 1;
-        if (calibrationRemaining > 0) {
-          els.calibrationCopy.textContent = calibrationRemaining + ' hit' + (calibrationRemaining === 1 ? '' : 's') + ' left · press MARK SHOT along with contact. Heard that hit at ' + sample.toFixed(1) + ' (bar was ' + effectiveAudioThreshold().toFixed(1) + ').';
-          els.calibrate.textContent = 'Calibrating · ' + calibrationRemaining + ' left';
-        } else {
-          var ordered = calibrationSamples.slice().sort(function (a, b) { return a - b; });
-          var median = ordered[Math.floor(ordered.length / 2)] || 22;
-          // FIX: the old formula clamped the multiplier to >= x3.0, so with room
-          // baseline ~1.7 the bar could never drop below ~5.1 — while real hits
-          // at rally distance measured only ~1.5-3.7. Calibration "completed"
-          // but the bar stayed ~4x above the hits and audio never fired.
-          // New rule: put the bar at 70% of the median hit, just above room noise.
-          var targetThreshold = Math.max(audioBaseline * 1.25 + 0.3, median * 0.7);
-          // Never set a bar above the median hit itself.
-          if (targetThreshold >= median) targetThreshold = median * 0.8;
-          audioMultiplier = Math.max(1.2, Math.min(6, Math.round((targetThreshold / Math.max(audioBaseline, 0.6)) * 10) / 10));
-          var newThr = effectiveAudioThreshold();
-          var insufficient = median < audioBaseline * 1.5;
-          els.calibrate.textContent = 'Recalibrate 5 hits';
-          els.calibrationCopy.textContent = insufficient ? 'Hits not distinguishable from room noise · median hit ' + median.toFixed(1) + ', room ' + audioBaseline.toFixed(1) + '. Audio backup is unreliable here — move phone/mic closer to table; pose + manual still work.' : 'Calibrated · median hit ' + median.toFixed(1) + ', room ' + audioBaseline.toFixed(1) + ' → bar now ' + newThr.toFixed(1) + ' (×' + audioMultiplier.toFixed(1) + '). Hits above ' + newThr.toFixed(1) + ' will now register — watch Live hit level cross the red marker.';
-          els.meterThreshold.style.left = Math.max(4, Math.min(96, newThr)) + '%';
-          updateThresholdMarker();
-          logSettings(insufficient ? 'five_hit_calibration_insufficient_separation' : 'five_hit_calibration_completed');
-          setStatus(insufficient ? 'Calibration: hits too close to room noise — audio backup unreliable here.' : 'Calibration complete · audio bar ' + newThr.toFixed(1) + '. Sound + motion coincidence is ready.', insufficient);
-          updateDetectorBanner();
-        }
-      }, 230);
-    }
-
-    function startCalibration() {
-      if (!stream) return;
-      calibrationRemaining = 5;
-      calibrationSamples = [];
-      recentTapAudioLevels = [];
-      els.calibrate.textContent = 'Calibrating · 5 left';
-      els.calibrationCopy.textContent = 'Press MARK SHOT along with each of the next five clean hits. Each hit\'s level will be shown — the bar will be set below them.';
-      setStatus('Calibration started · tap MARK SHOT with each contact. Current bar ' + effectiveAudioThreshold().toFixed(1) + ', room ~' + audioBaseline.toFixed(1) + '.');
-      logSettings('five_hit_calibration_started');
-    }
-
     function finalizeReadyShots(now) {
       var ready = pendingShots.filter(function (shot) { return now >= shot.endTime; });
       pendingShots = pendingShots.filter(function (shot) { return now < shot.endTime; });
@@ -2814,7 +2503,7 @@
         shots.sort(function (a, b) { return a.contactTime - b.contactTime; });
         while (shots.length > 8) shots.shift();
         updateShotControls();
-        if (shot.source.indexOf('manual') !== -1 || shot.source.indexOf('pose') !== -1 || !els.noisyHall.checked) showToast('Shot clip pinned');
+        if (shot.source.indexOf('manual') !== -1 || shot.source.indexOf('pose') !== -1) showToast('Shot clip pinned');
         setStatus('Replay ready · captured clips are pinned outside the rolling buffer.');
       });
     }
@@ -3547,13 +3236,9 @@
     els.stepBack.addEventListener('click', function () { stepFrame(-1); });
     els.stepFwd.addEventListener('click', function () { stepFrame(1); });
     els.loopContact.addEventListener('click', toggleContactLoop);
-    els.calibrate.addEventListener('click', startCalibration);
     els.exportSession.addEventListener('click', exportSessionLog);
     els.copySession.addEventListener('click', copySessionLog);
-    els.audioSource.addEventListener('change', function () { logSettings('microphone_changed'); if (stream) startCamera(); });
     els.motionDetect.addEventListener('change', function () { motionEvents = []; logSettings('motion_detector_changed'); });
-    els.audioDetect.addEventListener('change', function () { audioEvents = []; logSettings('audio_detector_changed'); });
-    els.noisyHall.addEventListener('change', function () { logSettings('detection_mode_changed'); });
     els.timeline.addEventListener('input', function () { stopReplay(); var seg = currentSegment(); replayIndex = (seg ? seg.start : 0) + Number(els.timeline.value); drawReplayFrame(); });
     // Keep the preview transform honest when the geometry changes under it:
     // viewport rotation/resize, or the stream itself changing size.
