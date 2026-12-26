@@ -2,6 +2,14 @@
 
 All notable changes to the app, newest first. Dates are Pacific.
 
+## 2026-12-24 — Multi-AI review fixes: clip hole, arm switch, guard, report
+
+- **Clip hole:** `recordShotAt` now copies buffered frames through `contactTime + timing.post`, so a back-dated manual mark no longer strands the ~400 ms after contact (follow-through / ball leaving racket).
+- **Arm switch:** when the tracked arm flips, pose motion history resets and samples carry their arm; velocity is never computed across arms, so a visibility change cannot invent a swing.
+- **Guard fails closed:** no bbox, zero player height, or pose evidence older than 1 s reads `no-lock`, never `good`; audio+motion cannot pin during pose loss.
+- **Detector report:** merged manual taps stay in the denominator; only kept detections earn credit (rejected guard/cooldown rows no longer count).
+- Verified: `node tests/regression-2026-12-24.test.js` — 7 checks failed pre-fix, 8/8 pass post-fix; extracted JS `node --check` clean. Headless only; iPhone retest still needed.
+
 ## 2026-12-12 — Guard v2 + visible replay navigation + card-collapse fix (local, not yet pushed)
 
 - **Guard v1 failed its first field test** (Raj's Dec 12, 2:17 PM screen recording): camera pointed at the wall, a partial body at the frame edge auto-locked, "Pose stroke detected" pinned a ceiling clip as Shot 1 of 4. Root cause: v1 checked player height only, and a partial body close to the camera is tall, so it passed the 25% test. Height alone cannot tell "player at the table" from "torso at the edge during setup."

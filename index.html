@@ -1436,19 +1436,21 @@
 
     function groundTruthTaps() {
       return sessionEvents.manualEvents
-        .filter(function (row) { return row[1] === 'manual_mark' && row[3] && typeof row[2] === 'number'; })
+        .filter(function (row) { return row[1] === 'manual_mark' && typeof row[2] === 'number'; })
         .map(function (row) { return row[2]; })
         .sort(function (a, b) { return a - b; });
     }
 
     function detectorTimes(kind) {
       if (kind === 'pose') {
-        return sessionEvents.poseMarks.map(function (row) { return row[0]; }).sort(function (a, b) { return a - b; });
+        return sessionEvents.poseMarks
+          .filter(function (row) { return row[6]; })
+          .map(function (row) { return row[0]; }).sort(function (a, b) { return a - b; });
       }
       // Audio+motion detector = kept-or-fired coincidence marks only; single-detector
       // 'detector_only' rows are sub-detector firings, not detections of this detector.
       return sessionEvents.autoMarks
-        .filter(function (row) { return row[1] === 'coincidence'; })
+        .filter(function (row) { return row[1] === 'coincidence' && row[7]; })
         .map(function (row) { return row[0]; })
         .sort(function (a, b) { return a - b; });
     }
@@ -1499,7 +1501,7 @@
       });
       return {
         match_window_ms: MATCH_WINDOW_MS,
-        ground_truth: 'kept manual_mark contact times (back-dated 350 ms or snapped to audio onset)',
+        ground_truth: 'all manual_mark contact times (merged taps included); only kept detections earn credit; contact times (back-dated 350 ms or snapped to audio onset)',
         tapped_shots: taps.length,
         caught_by_either_detector: caughtByEither,
         detectors: {
@@ -1703,6 +1705,10 @@
     // as edge-clipped, not pass on height.
     function framingState() {
       if (!trackedAnchor) return 'no-lock';
+      // Fail closed: no fresh pose evidence (no bbox, zero height, or pose
+      // lost) is never 'good' — audio+motion must not pin during pose loss.
+      if (!playerBboxEma || !(playerHeightFrac > 0)) return 'no-lock';
+      if (!poseLastSeenAt || performance.now() - poseLastSeenAt > 1000) return 'no-lock';
       var b = playerBboxEma;
       if (b) {
         if (b.xMin <= EDGE_MARGIN_FRAC || b.xMax >= 1 - EDGE_MARGIN_FRAC) return 'edge-clipped';
@@ -1903,19 +1909,26 @@
       // Choose arm: higher wrist visibility wins; default right.
       var rVis = (lm[16] && lm[16].visibility != null) ? lm[16].visibility : 0;
       var lVis = (lm[15] && lm[15].visibility != null) ? lm[15].visibility : 0;
-      trackedArmSide = lVis > rVis + 0.15 ? 'left' : 'right';
+      var newArmSide = lVis > rVis + 0.15 ? 'left' : 'right';
+      if (newArmSide !== trackedArmSide) {
+        // Arm switch: velocity/sweep across arms invents a swing. Reset.
+        trackedArmSide = newArmSide;
+        poseSamples = [];
+        currentWristVel = 0;
+        currentElbowSweep = 0;
+      }
       var idx = trackedArmSide === 'right' ? { s: 12, e: 14, w: 16 } : { s: 11, e: 13, w: 15 };
       var shoulder = lm[idx.s], elbow = lm[idx.e], wrist = lm[idx.w];
       if (!shoulder || !elbow || !wrist) return;
       var elbowDeg = elbowAngleDeg(shoulder, elbow, wrist);
       var vel = 0;
       var prev = poseSamples[poseSamples.length - 1];
-      if (prev) {
+      if (prev && prev.arm === trackedArmSide) {
         var dt = Math.max(16, now - prev.t) / 1000;
         vel = Math.hypot(wrist.x - prev.wx, wrist.y - prev.wy) / dt;
       }
       currentWristVel = vel;
-      poseSamples.push({ t: now, wx: wrist.x, wy: wrist.y, elbowDeg: elbowDeg, vel: vel });
+      poseSamples.push({ t: now, arm: trackedArmSide, wx: wrist.x, wy: wrist.y, elbowDeg: elbowDeg, vel: vel });
       while (poseSamples.length && poseSamples[0].t < now - 900) poseSamples.shift();
       // Signature: wrist-velocity spike + elbow-arc sweep inside the window.
       var windowSamples = poseSamples.filter(function (s) { return now - s.t <= POSE_WINDOW_MS; });
@@ -2569,7 +2582,7 @@
       }
       var timing = clipTiming();
       var preFrames = rollingFrames.filter(function (frame) {
-        return frame.time >= contactTime - timing.pre && frame.time <= contactTime;
+        return frame.time >= contactTime - timing.pre && frame.time <= contactTime + timing.post;
       });
       shotSequence += 1;
       pendingShots.push({
