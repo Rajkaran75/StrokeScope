@@ -1030,6 +1030,7 @@
     var facingMode = 'user';
     var captureTimer = null;
     var captureBusy = false;
+    var APP_BUILD = '2026-12-26-step3';
     var frameRate = 30;
     var effectiveFrameRate = 15;
     var frameIntervalEMA = 0;
@@ -1063,6 +1064,7 @@
     var replaySegmentIndex = 0; // one shot at a time: current segment, never auto-advances
     var replayIndex = 0;
     var replaySpeed = 0.5;
+    var replayRun = 0;
     var replayPlaying = false;
     var replayTimer = null;
     var contactLoop = false;
@@ -1076,7 +1078,7 @@
     var sessionStartEpoch = null;
     var sessionStartPerf = 0;
     var sessionId = '';
-    var sessionEvents = { autoMarks: [], manualEvents: [], telemetry: [], settingsChanges: [], poseMarks: [] };
+    var sessionEvents = { autoMarks: [], manualEvents: [], telemetry: [], settingsChanges: [], poseMarks: [], tapEvidence: [] };
     // Pose-gated detection (v2) — primary judge, fully on-device
     var POSE_WRIST_VEL_SPIKE = 1.7;      // normalized units / second
     var POSE_ELBOW_SWEEP_DEG = 24;       // degrees inside the window
@@ -1120,6 +1122,7 @@
     var FOLLOW_SCALE = 0.82;             // crop width as fraction of full frame (wider than a tight guide crop)
     var FOLLOW_DEADBAND = 0.07;          // normalized offset ignored before the window moves
     var FOLLOW_SMOOTH = 0.10;            // per-update lerp toward target
+    var STALE_AUTO_LOCK_MS = 3000;       // tunable: auto-lock not seen this long while others are visible -> release
     var FOLLOW_LOST_MS = 1500;           // no tracked pose this long -> full-frame fallback
     var followState = 'full-frame';      // 'following' | 'full-frame'
     var followCenter = { x: 0.5, y: 0.5 };
@@ -1273,9 +1276,9 @@
     function showLowLightHint() {
       if (fpsLowLightShown) return;
       fpsLowLightShown = true;
-      showFpsNotice('lowlight', '<strong>Low light — still under 24 fps</strong><span>Even at 480p the frame rate is low. This is usually not enough light: the camera is lengthening each exposure. Add light if you can, move closer to a light source, or keep using manual marks — replay will stay choppier than usual in this light.</span>');
+      showFpsNotice('lowlight', '<strong>Still under 24 fps</strong><span>' + (cameraFps && cameraFps >= FPS_LOW_THRESHOLD ? 'The camera is delivering about ' + Math.round(cameraFps) + ' images per second, so this phone is too busy to save them all. Turn off pose tracking or screen recording.' : cameraFps ? 'The camera itself is delivering only about ' + Math.round(cameraFps) + ' images per second. More light may help.' : 'The cause could be low light or a busy phone. Try turning pose tracking off first.') + ' Manual marks still work.</span>');
       logSettings('fps_guard_low_light_hint');
-      setStatus('FPS guard · still under 24 fps at 480p — likely low light. Add light if you can.', true);
+      setStatus('FPS guard · still under 24 fps at 480p. See the note for the likely cause.', true);
     }
 
     function checkFpsGuard(now) {
@@ -1351,6 +1354,7 @@
       var audioTrack = stream && stream.getAudioTracks ? stream.getAudioTracks()[0] : null;
       var videoSettings = videoTrack && videoTrack.getSettings ? videoTrack.getSettings() : {};
       return {
+        app_build: APP_BUILD,
         detection_mode: detectionMode(),
         sensitivity: {
           audio_threshold_0_100: rounded(effectiveAudioThreshold()),
@@ -1365,7 +1369,8 @@
           width: videoSettings.width || els.camera.videoWidth || null,
           height: videoSettings.height || els.camera.videoHeight || null,
           frame_rate: rounded(videoSettings.frameRate || frameRate),
-          frame_rate_effective: rounded(effectiveFrameRate)
+          frame_rate_effective: rounded(effectiveFrameRate),
+          frame_rate_delivered_by_camera: rounded(cameraFps)
         },
         noisy_hall: els.noisyHall.checked,
         audio_detector: els.audioDetect.checked,
@@ -1433,24 +1438,31 @@
     // A match = an auto detection within ±500 ms of a manual tap's back-dated contact time.
     // Detections with no nearby tap are "unmatched", never "false" — untapped shots may be real.
     var MATCH_WINDOW_MS = 500;
+    var DOUBLE_TAP_MS = 400; // tunable: taps closer than this are one physical tap
 
     function groundTruthTaps() {
       return sessionEvents.manualEvents
         .filter(function (row) { return row[1] === 'manual_mark' && typeof row[2] === 'number'; })
+        // Double taps are grouped by tap time alone, never by what a detector did,
+        // so the number of reference shots cannot depend on callback order.
+        .sort(function (a, b) { return a[0] - b[0]; })
+        .filter(function (row, i, all) { return i === 0 || row[0] - all[i - 1][0] > DOUBLE_TAP_MS; })
         .map(function (row) { return row[2]; })
         .sort(function (a, b) { return a - b; });
     }
 
+    // A detection merged into an existing mark agreed with it, so it earns credit.
+    // Guard, cooldown and not-recorded rows do not.
     function detectorTimes(kind) {
       if (kind === 'pose') {
         return sessionEvents.poseMarks
-          .filter(function (row) { return row[6]; })
+          .filter(function (row) { return row[6] || row[7] === 'rejected_duplicate_500ms'; })
           .map(function (row) { return row[0]; }).sort(function (a, b) { return a - b; });
       }
       // Audio+motion detector = kept-or-fired coincidence marks only; single-detector
       // 'detector_only' rows are sub-detector firings, not detections of this detector.
       return sessionEvents.autoMarks
-        .filter(function (row) { return row[1] === 'coincidence' && row[7]; })
+        .filter(function (row) { return row[1] === 'coincidence' && (row[7] || row[8] === 'rejected_duplicate_500ms'); })
         .map(function (row) { return row[0]; })
         .sort(function (a, b) { return a - b; });
     }
@@ -1501,7 +1513,7 @@
       });
       return {
         match_window_ms: MATCH_WINDOW_MS,
-        ground_truth: 'all manual_mark contact times (merged taps included); only kept detections earn credit; contact times (back-dated 350 ms or snapped to audio onset)',
+        ground_truth: 'all manual_mark contact times (merged taps included; taps within 400 ms of the previous tap count once); kept or merged detections earn credit; contact times (back-dated 350 ms or snapped to audio onset)',
         tapped_shots: taps.length,
         caught_by_either_detector: caughtByEither,
         detectors: {
@@ -1833,6 +1845,27 @@
       return { x: x / pts.length, y: y / pts.length };
     }
 
+    var poseEvidence = []; // last 3 s of measurements; numbers only, used for the per-tap log
+
+    // For each manual tap, record what the pose detector saw around contact, so
+    // a miss can be explained and thresholds set from data. Changes no detection.
+    function logPoseEvidence(contactTime) {
+      var session = sessionId;
+      setTimeout(function () {
+        if (session !== sessionId) return;
+        var near = poseEvidence.filter(function (e) { return Math.abs(e.t - contactTime) <= 400; });
+        var top = function (key) { return near.reduce(function (m, e) { return e[key] == null ? m : Math.max(m, e[key]); }, 0); };
+        var angles = near.map(function (e) { return e.elbowDeg; });
+        var last = near[near.length - 1];
+        sessionEvents.tapEvidence.push([
+          elapsedMs(contactTime), near.length, rounded(top('vel')), rounded(top('bodyVel')),
+          near.length ? rounded(Math.max.apply(null, angles) - Math.min.apply(null, angles)) : null,
+          rounded(top('height') * 100), last ? last.guard : 'no-pose'
+        ]);
+      }, 500);
+    }
+
+    var poseSamplesByArm = {};
     function onPoseResults(results) {
       poseBusy = false;
       var now = performance.now();
@@ -1861,10 +1894,10 @@
           }
         }
         if (poseVisibleSince && now - poseVisibleSince >= 900) {
-          trackedAnchor = { x: centroid.x, y: centroid.y }; playerBboxEma = null; playerHeightFrac = 0; playerHeightSeenAt = 0;
+          trackedAnchor = { x: centroid.x, y: centroid.y, auto: true }; playerBboxEma = null; playerHeightFrac = 0; playerHeightSeenAt = 0;
           poseLastSeenAt = now;
           followCenter = { x: centroid.x, y: centroid.y };
-          poseSamples = [];
+          poseSamples = []; poseSamplesByArm = {};
           logSettings('pose_player_auto_locked_from_visible_skeleton');
           showToast('Player auto-locked · pose marking ON');
           setStatus('Player auto-locked from the visible skeleton · pose-gated detection is now marking that arm.');
@@ -1879,6 +1912,15 @@
         var dist = Math.hypot(centroid.x - trackedAnchor.x, centroid.y - trackedAnchor.y);
         if (dist > 0.38) {
           poseIgnoredCount += 1;
+          // An automatic lock taken while the phone was being aimed must not block
+          // the real player forever. A lock the user tapped is never released.
+          if (trackedAnchor.auto && now - poseLastSeenAt > STALE_AUTO_LOCK_MS) {
+            trackedAnchor = null; playerBboxEma = null; playerHeightFrac = 0; playerHeightSeenAt = 0;
+            poseVisibleSince = 0; poseVisibleCentroid = null; poseSamples = []; poseSamplesByArm = {};
+            logSettings('pose_auto_lock_released_stale');
+            updatePoseUi();
+            return;
+          }
           els.poseMeterValue.textContent = 'Other player ignored';
           return; // someone else (e.g. next table) — ignored entirely
         }
@@ -1911,9 +1953,12 @@
       var lVis = (lm[15] && lm[15].visibility != null) ? lm[15].visibility : 0;
       var newArmSide = lVis > rVis + 0.15 ? 'left' : 'right';
       if (newArmSide !== trackedArmSide) {
-        // Arm switch: velocity/sweep across arms invents a swing. Reset.
+        // Arm switch: never mix arms, but keep each arm's own recent history so
+        // a one-sample visibility flip in mid-swing does not erase a real stroke.
+        poseSamplesByArm[trackedArmSide] = poseSamples;
         trackedArmSide = newArmSide;
-        poseSamples = [];
+        poseSamples = (poseSamplesByArm[newArmSide] || []).filter(function (s) { return now - s.t <= 900; });
+        poseSamplesByArm[newArmSide] = null;
         currentWristVel = 0;
         currentElbowSweep = 0;
       }
@@ -1928,6 +1973,15 @@
         vel = Math.hypot(wrist.x - prev.wx, wrist.y - prev.wy) / dt;
       }
       currentWristVel = vel;
+      var heightFrac = playerHeightFrac > 0 ? playerHeightFrac : null;
+      var bodyVel = null;
+      if (heightFrac && prev && prev.arm === trackedArmSide) {
+        // Same speed in player heights per second: independent of distance and frame shape.
+        var size = streamSize();
+        bodyVel = Math.hypot((wrist.x - prev.wx) * size.W / size.H, wrist.y - prev.wy) / dt / heightFrac;
+      }
+      poseEvidence.push({ t: now, vel: vel, bodyVel: bodyVel, elbowDeg: elbowDeg, height: heightFrac, guard: framingState() });
+      while (poseEvidence.length && poseEvidence[0].t < now - 3000) poseEvidence.shift();
       poseSamples.push({ t: now, arm: trackedArmSide, wx: wrist.x, wy: wrist.y, elbowDeg: elbowDeg, vel: vel });
       while (poseSamples.length && poseSamples[0].t < now - 900) poseSamples.shift();
       // Signature: wrist-velocity spike + elbow-arc sweep inside the window.
@@ -1946,13 +2000,13 @@
         if (framingState() !== 'good') {
           poseCooldownUntil = now + POSE_COOLDOWN_MS;
           logPose(peakTime, peakVel, currentElbowSweep, wristConf, false, guardRejectReason(framingState()));
-          poseSamples = [];
+          poseSamples = []; poseSamplesByArm = {};
           return;
         }
         poseCooldownUntil = now + POSE_COOLDOWN_MS;
         var result = recordShotAt(peakTime, 'pose');
         logPose(peakTime, peakVel, currentElbowSweep, wristConf, !!(result && result.kept), result ? result.dedup : 'not_recorded');
-        poseSamples = [];
+        poseSamples = []; poseSamplesByArm = {};
       }
     }
 
@@ -2066,7 +2120,7 @@
       trackedAnchor = { x: imgX, y: imgY }; playerBboxEma = null; playerHeightFrac = 0; playerHeightSeenAt = 0;
       poseVisibleSince = 0; poseVisibleCentroid = null;
       poseLastSeenAt = performance.now();
-      poseSamples = [];
+      poseSamples = []; poseSamplesByArm = {};
       followCenter = { x: imgX, y: imgY };
       exitFlagMode();
       updatePoseUi('Tracking your player. Pose marks will fire on that arm only.');
@@ -2097,8 +2151,9 @@
         columns: {
           auto_marks: ['t_ms', 'detector', 'audio_onset_strength', 'motion_magnitude', 'audio_confidence_0_1', 'motion_confidence_0_1', 'coincidence_confidence_0_1', 'kept', 'dedup_result'],
           pose_marks: ['t_ms', 'arm_side', 'wrist_velocity_per_s', 'elbow_sweep_deg', 'window_ms', 'pose_confidence_0_1', 'kept', 'dedup_result', 'follow_window_state'],
-          manual_events: ['t_ms', 'type', 'contact_t_ms_or_target', 'kept', 'dedup_result', 'contact_method'],
+          manual_events: ['t_ms', 'type', 'contact_t_ms_or_target', 'kept', 'dedup_result', 'contact_method', 'target_shot'],
           telemetry: ['t_ms', 'audio_onset_strength', 'motion_magnitude'],
+          pose_evidence_per_tap: ['contact_t_ms', 'pose_samples_within_400ms', 'peak_wrist_velocity_normalized_per_s', 'peak_wrist_velocity_player_heights_per_s', 'elbow_range_deg', 'player_height_pct', 'framing_state'],
           tap_transients: ['t_ms', 'audio_level'],
           follow_events: ['t_ms', 'state', 'center_x', 'center_y', 'crop_scale']
         },
@@ -2108,6 +2163,7 @@
         manual_events: sessionEvents.manualEvents,
         tap_transients: tapTransients,
         detector_telemetry_approx_10hz: sessionEvents.telemetry,
+        pose_evidence_per_tap: sessionEvents.tapEvidence,
         follow_events: followEvents,
         settings_changes: sessionEvents.settingsChanges
       };
@@ -2237,7 +2293,47 @@
       els.markStroke.disabled = !stream;
     }
 
+    // Keep the screen awake while capturing (unsupported browsers: no-op).
+    var wakeLock = null;
+    function requestWakeLock() {
+      if (!navigator.wakeLock || !navigator.wakeLock.request) return;
+      navigator.wakeLock.request('screen').then(function (lock) {
+        if (!stream) { lock.release(); return; }
+        if (wakeLock) wakeLock.release().catch(function () {});
+        wakeLock = lock;
+      }).catch(function () {});
+    }
+    function releaseWakeLock() {
+      if (wakeLock) wakeLock.release().catch(function () {});
+      wakeLock = null;
+    }
+    document.addEventListener('visibilitychange', function () {
+      if (stream && document.visibilityState === 'visible') requestWakeLock();
+    });
+
+    // Images the camera really delivers per second. The fps badge counts how often
+    // this page saves a frame, so the two together separate light from phone load.
+    var cameraFps = null;
+    var cameraFpsRun = 0;
+    function watchCameraFps() {
+      var run = ++cameraFpsRun;
+      cameraFps = null;
+      if (!els.camera.requestVideoFrameCallback) return;
+      var t0 = 0, n0 = 0;
+      els.camera.requestVideoFrameCallback(function tick(now, meta) {
+        if (run !== cameraFpsRun || !stream) return;
+        if (!t0) { t0 = now; n0 = meta.presentedFrames; }
+        else if (now - t0 >= 1000) {
+          cameraFps = (meta.presentedFrames - n0) * 1000 / (now - t0);
+          t0 = now; n0 = meta.presentedFrames;
+        }
+        els.camera.requestVideoFrameCallback(tick);
+      });
+    }
+
     function stopStream() {
+      cameraFpsRun += 1; cameraFps = null;
+      releaseWakeLock();
       if (captureTimer) clearInterval(captureTimer);
       captureTimer = null;
       stopPoseLoop();
@@ -2325,8 +2421,11 @@
         els.flipCamera.disabled = false;
         els.calibrate.disabled = false;
         els.trackPlayer.disabled = false;
+        requestWakeLock();
+        watchCameraFps();
         // Reset pose + follow state for the new capture
-        poseSamples = []; poseLandmarks = null; poseLastSeenAt = 0; poseIgnoredCount = 0;
+        trackedAnchor = null; // an old lock must not attach to whoever stands there now
+        poseSamples = []; poseSamplesByArm = {}; poseLandmarks = null; poseLastSeenAt = 0; poseIgnoredCount = 0;
         poseVisibleSince = 0; poseVisibleCentroid = null; recentTapAudioLevels = [];
         followState = 'full-frame'; followCenter = { x: 0.5, y: 0.5 }; followScale = 1;
         followEvents = [[0, 'full-frame', 0.5, 0.5, 1]];
@@ -2474,12 +2573,12 @@
         logAuto(contactTime, 'coincidence', audioEvent && audioEvent.level, motionEvent && motionEvent.score, false, 'rejected_cooldown');
         return;
       }
-      autoCooldownUntil = time + 500;
       var guard = framingState();
       if (guard !== 'good') {
         logAuto(contactTime, 'coincidence', audioEvent && audioEvent.level, motionEvent && motionEvent.score, false, guardRejectReason(guard));
         return;
       }
+      autoCooldownUntil = time + 500;
       var result = recordShotAt(contactTime, 'auto');
       logAuto(contactTime, 'coincidence', audioEvent && audioEvent.level, motionEvent && motionEvent.score, !!(result && result.kept), result ? result.dedup : 'not_recorded');
     }
@@ -2555,7 +2654,8 @@
             rollingFrames.push(frame);
             while (rollingFrames.length && rollingFrames[0].time < now - 3400) rollingFrames.shift();
             pendingShots.forEach(function (shot) {
-              if (now > shot.contactTime && now <= shot.endTime) shot.frames.push(frame);
+              // Includes a frame that was still encoding when the shot was marked.
+              if (now >= shot.contactTime - clipTiming().pre && now <= shot.endTime) shot.frames.push(frame);
             });
             finalizeReadyShots(now);
           }
@@ -2615,11 +2715,12 @@
       }
       if (bestEntry) { contactTime = bestEntry.time; contactMethod = 'snapped_audio_onset'; }
       var result = recordShotAt(contactTime, 'manual');
+      logPoseEvidence(contactTime);
       if (result.kept && framingState() !== 'good') {
         showToast(framingWarning(framingState()));
       }
       sessionEvents.manualEvents.push([
-        elapsedMs(tapTime), 'manual_mark', elapsedMs(contactTime), !!result.kept, result.dedup, contactMethod
+        elapsedMs(tapTime), 'manual_mark', elapsedMs(contactTime), !!result.kept, result.dedup, contactMethod, result.target == null ? null : result.target
       ]);
       renderDetectionReport();
       if (calibrationRemaining > 0) collectCalibrationSample(tapTime);
@@ -2953,21 +3054,36 @@
       scheduleReplayChromeHide();
     }
 
+    function nextReplayIndex() {
+      var segment = currentSegment();
+      var next = replayIndex + 1;
+      if (segment && contactLoop && next > segment.loopEnd) return segment.loopStart;
+      if (segment && next > segment.end) return segment.start; // loop THIS shot; never auto-advance
+      return next;
+    }
+
+    // Pace playback by the stored frame timestamps, and advance only after the
+    // current frame is painted: a slow JPEG decode slows playback down instead
+    // of discarding frames and freezing the picture.
     function scheduleNextFrame() {
       clearTimeout(replayTimer);
       if (!replayPlaying) return;
-      drawReplayFrame();
-      replayTimer = setTimeout(function () {
-        var segment = currentSegment();
-        replayIndex += 1;
-        if (segment && contactLoop && replayIndex > segment.loopEnd) replayIndex = segment.loopStart;
-        else if (segment && replayIndex > segment.end) replayIndex = segment.start; // loop THIS shot; never auto-advance
-        scheduleNextFrame();
-      }, Math.round((1000 / effectiveFrameRate) / replaySpeed));
+      var run = ++replayRun;
+      var startedAt = performance.now();
+      drawReplayFrame().then(function () {
+        if (!replayPlaying || run !== replayRun) return;
+        var next = nextReplayIndex();
+        var gap = next > replayIndex && replayFrames[next] ? replayFrames[next].time - replayFrames[replayIndex].time : 33;
+        var wait = Math.max(1, Math.min(gap, 250)) / replaySpeed - (performance.now() - startedAt);
+        replayTimer = setTimeout(function () {
+          replayIndex = nextReplayIndex(); // re-read: the loop or shot may have changed
+          scheduleNextFrame();
+        }, Math.max(0, wait));
+      });
     }
 
     function stopReplay() {
-      replayPlaying = false; clearTimeout(replayTimer); replayTimer = null; iconPause(true);
+      replayPlaying = false; replayRun += 1; clearTimeout(replayTimer); replayTimer = null; iconPause(true);
       // Paused = chrome visible (no-op outside replay mode).
       if (els.replayOverlay.classList.contains('open')) showReplayChrome();
     }

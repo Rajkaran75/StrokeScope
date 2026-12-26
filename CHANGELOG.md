@@ -2,6 +2,12 @@
 
 All notable changes to the app, newest first. Dates are Pacific.
 
+## 2026-12-26 — Step 3 diagnostics after club test (build 2026-12-26-step3)
+
+- Club test Dec 26: 8 manual marks, pose 0/8, audio+motion 0/8. This build does not claim to fix detection; it makes the next test diagnosable.
+- Logs camera-delivered fps, releases stale auto-lock, keeps per-arm pose history, records pose evidence around each manual tap, groups double taps, and holds a screen wake lock.
+- Verified headless: regression tests ALL PASS. iPhone retest by Raj is the real verification.
+
 ## 2026-12-24 — Multi-AI review fixes: clip hole, arm switch, guard, report
 
 - **Clip hole:** `recordShotAt` now copies buffered frames through `contactTime + timing.post`, so a back-dated manual mark no longer strands the ~400 ms after contact (follow-through / ball leaving racket).
