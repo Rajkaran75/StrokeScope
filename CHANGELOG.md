@@ -2,6 +2,12 @@
 
 All notable changes to the app, newest first. Dates are Pacific.
 
+## 2026-12-26 — Step 5 hotfix: camera start restored (build 2026-12-26-step5-hotfix)
+
+- Step 5 sound removal accidentally removed the Player motion switch the code still reads and left a call to the removed audio threshold function; page failed on load / camera would not start (found by Claude).
+- Hotfix restores the motion switch (log-only, never marks a shot) and removes the stale call. No microphone returns; pose remains primary, manual unchanged.
+- Verified: JS syntax clean, all element ids present, headless page load OK, regression ALL PASS. iPhone retest is verification.
+
 ## 2026-12-26 — Step 5: sound detection removed (build 2026-12-26-step5-no-audio)
 
 - Raj decision: hall too loud. Microphone is no longer requested (getUserMedia audio:false); impact-sound toggle, live hit meter, audio source picker, 5-hit calibration, audio+motion coincidence, tap transients and audio telemetry removed.

@@ -884,6 +884,10 @@
               <div><strong>Pose-gated detection · primary</strong><small>On-device MediaPipe Pose (lite). Wrist-velocity spike + elbow-arc sweep in ~300–500 ms on the tracked arm only. Nothing uploads.</small></div>
               <label class="switch"><input id="poseDetect" type="checkbox" checked aria-label="Pose-gated stroke detector" /><span aria-hidden="true"></span></label>
             </div>
+            <div class="setting">
+              <div><strong>Player motion</strong><small>Support measurements for the log only; never marks a shot</small></div>
+              <label class="switch"><input id="motionDetect" type="checkbox" checked aria-label="Player motion measurements" /><span aria-hidden="true"></span></label>
+            </div>
             <button class="calibrate-btn" id="trackPlayer" disabled>Track player — tap to flag now</button>
             <p class="calibration-copy" id="poseStatus">Pose loads on-device when the camera starts. A visible skeleton auto-locks after ~1s (grey → green). Green = detector is using it; grey = only drawn. Or tap Track player and tap your player to lock instantly. Other tables&rsquo; players are ignored entirely.</p>
             <div class="meter-setting">
@@ -1003,7 +1007,7 @@
     var facingMode = 'user';
     var captureTimer = null;
     var captureBusy = false;
-    var APP_BUILD = '2026-12-26-step5-no-audio';
+    var APP_BUILD = '2026-12-26-step5-hotfix';
     var frameRate = 30;
     var effectiveFrameRate = 15;
     var frameIntervalEMA = 0;
@@ -3276,7 +3280,6 @@
       }
     });
     window.addEventListener('pagehide', stopStream);
-    updateThresholdMarker();
     renderDetectionReport();
     updateDetectorBanner();
   }());
