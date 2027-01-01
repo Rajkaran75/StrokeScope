@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>StrokeScope recording gate test</title>
+<style>
+body{font-family:-apple-system,system-ui,sans-serif;margin:0;background:#101410;color:#f2f5f0;padding:16px}
+video{width:100%;border-radius:12px;background:#000;aspect-ratio:16/9;object-fit:cover}
+button{font-size:17px;font-weight:700;padding:14px 18px;border:0;border-radius:12px;margin:8px 6px 8px 0;background:#35c759;color:#07130a}
+button:disabled{opacity:.35} #stop{background:#ff453a;color:#fff} #replay,#share{background:#e8eee8}
+#verdict{white-space:pre-wrap;background:#1b211b;border-radius:12px;padding:14px;line-height:1.5;font-size:15px}
+.small{color:#aeb8ae;font-size:13px;line-height:1.5}
+</style></head><body>
+<h2>Recording gate test</h2>
+<p class="small">Isolated test page — not the StrokeScope app, nothing is uploaded. Same camera request as the app: 1920×1080 ideal, 60 fps ideal. Record at least 20 seconds of real play, then Stop. The verdict checks the agreed gate: playable saved file, ≥57 fps, no frame gap over 100 ms. Frame timing is measured on frames the browser presents while recording (requestVideoFrameCallback) — a proxy for saved fps, labelled as such; the saved file itself is verified playable with a real duration.</p>
+<video id="live" playsinline muted></video>
+<div>
+<button id="start">Start camera + record</button>
+<button id="stop" disabled>Stop</button>
+<button id="replay" disabled>Replay last 10 s</button>
+<button id="share" disabled>Save / share file</button>
+</div>
+<video id="playback" playsinline controls style="display:none"></video>
+<div id="verdict">Not started.</div>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+let stream=null,rec=null,chunks=[],blob=null,blobUrl=null;
+let stamps=[],recStart=0,lastChunkAt=0,watchdog=null,errors=[];
+function pickMime(){
+  const cands=["video/mp4;codecs=avc1","video/mp4","video/webm;codecs=vp9","video/webm"];
+  if(!window.MediaRecorder) return null;
+  for(const c of cands){ try{ if(MediaRecorder.isTypeSupported(c)) return c; }catch(e){} }
+  return "";
+}
+function stats(){
+  if(stamps.length<2) return {fps:0,maxGap:0,frames:stamps.length};
+  let maxGap=0;
+  for(let i=1;i<stamps.length;i++) maxGap=Math.max(maxGap,stamps[i]-stamps[i-1]);
+  const span=(stamps[stamps.length-1]-stamps[0])/1000;
+  return {fps:span>0?(stamps.length-1)/span:0,maxGap:Math.round(maxGap),frames:stamps.length};
+}
+function frameLoop(now,meta){
+  if(!rec||rec.state!=="recording") return;
+  stamps.push(meta&&meta.mediaTime!==undefined?meta.mediaTime*1000:now);
+  if($("live").requestVideoFrameCallback) $("live").requestVideoFrameCallback(frameLoop);
+}
+$("start").onclick=async()=>{
+  errors=[];chunks=[];stamps=[];blob=null;
+  $("verdict").textContent="Starting camera…";
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1920,min:1280},height:{ideal:1080,min:720},aspectRatio:{ideal:16/9},frameRate:{ideal:60,min:15}},audio:false});
+  }catch(e){ $("verdict").textContent="Camera failed: "+e.name+" — allow camera permission and retry."; return; }
+  const track=stream.getVideoTracks()[0], s=track.getSettings();
+  $("live").srcObject=stream; await $("live").play();
+  const mime=pickMime();
+  if(mime===null){ $("verdict").textContent="MediaRecorder is not available in this browser — that itself fails the gate here. Camera gave "+s.width+"×"+s.height+" @ "+(s.frameRate||"?")+" fps."; return; }
+  try{ rec=new MediaRecorder(stream,mime?{mimeType:mime,videoBitsPerSecond:16000000}:{videoBitsPerSecond:16000000}); }
+  catch(e){ rec=new MediaRecorder(stream); }
+  rec.ondataavailable=e=>{ if(e.data&&e.data.size){chunks.push(e.data);lastChunkAt=performance.now();} };
+  rec.onerror=e=>errors.push("recorder error: "+(e.error?e.error.name:"unknown"));
+  rec.onstop=finish;
+  recStart=performance.now(); lastChunkAt=recStart;
+  rec.start(1000); // 1 s chunks: a silent stall shows up within seconds
+  if($("live").requestVideoFrameCallback) $("live").requestVideoFrameCallback(frameLoop);
+  else errors.push("requestVideoFrameCallback unavailable — fps/gap cannot be measured on this browser");
+  watchdog=setInterval(()=>{
+    if(rec&&rec.state==="recording"&&performance.now()-lastChunkAt>3500)
+      $("verdict").textContent="⚠ No recorded data for over 3.5 s — recording may have stalled silently. Stop and check the verdict.";
+  },1000);
+  document.addEventListener("visibilitychange",()=>{
+    if(document.hidden&&rec&&rec.state==="recording") errors.push("page hidden during recording at "+Math.round((performance.now()-recStart)/1000)+" s — iOS may pause capture");
+  });
+  $("start").disabled=true; $("stop").disabled=false;
+  $("verdict").textContent="Recording… camera "+s.width+"×"+s.height+" @ "+(s.frameRate||"?")+" fps, format "+(rec.mimeType||mime||"browser default")+". Play a rally, then Stop after 20+ seconds.";
+};
+$("stop").onclick=()=>{ if(rec&&rec.state==="recording") rec.stop(); };
+function finish(){
+  clearInterval(watchdog);
+  $("stop").disabled=true; $("start").disabled=false;
+  const wallS=(performance.now()-recStart)/1000;
+  blob=new Blob(chunks,{type:rec.mimeType||"video/mp4"});
+  if(blobUrl) URL.revokeObjectURL(blobUrl);
+  blobUrl=URL.createObjectURL(blob);
+  const pb=$("playback"); pb.src=blobUrl; pb.style.display="block";
+  pb.onloadedmetadata=()=>{
+    const st=stats();
+    const playable=isFinite(pb.duration)&&pb.duration>0;
+    const lines=[
+      "Saved file: "+(blob.size/1048576).toFixed(1)+" MB, "+(blob.type||"unknown type"),
+      "Playable: "+(playable?"YES — duration "+pb.duration.toFixed(1)+" s":"NO — duration unreadable"),
+      "Recorded wall time: "+wallS.toFixed(1)+" s",
+      "Presented frames while recording: "+st.frames+" → "+st.fps.toFixed(1)+" fps (proxy for saved fps)",
+      "Largest frame gap: "+st.maxGap+" ms",
+      "",
+      "GATE: playable "+(playable?"✓":"✗")+" · ≥57 fps "+(st.fps>=57?"✓":"✗")+" · no gap >100 ms "+(st.maxGap<=100?"✓":"✗"),
+      (playable&&st.fps>=57&&st.maxGap<=100)?"PASS on this run.":"NOT a pass on this run — see which line failed.",
+      errors.length?("Warnings: "+errors.join("; ")):"No recorder errors or stalls detected.",
+      "Still to judge by eye: is the far-end ball visible in the playback above?"
+    ];
+    $("verdict").textContent=lines.join("\n");
+    $("replay").disabled=!playable; $("share").disabled=false;
+  };
+  pb.onerror=()=>{ $("verdict").textContent="Saved file would NOT play back ("+(blob.size/1048576).toFixed(1)+" MB). That fails the gate — silent recording loss caught."; $("share").disabled=false; };
+  if(stream) stream.getTracks().forEach(t=>t.stop());
+}
+$("replay").onclick=()=>{
+  const pb=$("playback");
+  pb.currentTime=Math.max(0,pb.duration-10); pb.play();
+};
+$("share").onclick=async()=>{
+  if(!blob) return;
+  const ext=(blob.type||"").includes("webm")?"webm":"mp4";
+  const file=new File([blob],"strokescope-recording-gate."+ext,{type:blob.type});
+  if(navigator.canShare&&navigator.canShare({files:[file]})){ try{await navigator.share({files:[file]});return;}catch(e){} }
+  const a=document.createElement("a"); a.href=blobUrl; a.download=file.name; a.click();
+};
+</script></body></html>
